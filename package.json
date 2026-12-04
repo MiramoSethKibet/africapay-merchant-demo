@@ -1,0 +1,30 @@
+{
+  "name": "africapay-merchant-demo",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Full-Stack Merchant Onboarding, KYC & M-Pesa/Card Payments Demo (Node.js + React + TypeScript)",
+  "scripts": {
+    "dev:server": "npx tsx watch server/index.ts",
+    "dev:web": "npx vite --port 5173",
+    "dev": "npx concurrently \"npm run dev:server\" \"npm run dev:web\"",
+    "build": "npx tsc --noEmit && npx vite build",
+    "start": "NODE_ENV=production npx tsx server/index.ts"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^4.21.1",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "tsx": "^4.19.2"
+  },
+  "devDependencies": {
+    "@types/cors": "^2.8.17",
+    "@types/express": "^5.0.0",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^4.3.4",
+    "concurrently": "^9.1.0",
+    "typescript": "^5.6.3",
+    "vite": "^5.4.11"
+  }
+}

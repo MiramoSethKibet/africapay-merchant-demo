@@ -1,0 +1,56 @@
+export type MerchantType = 'PRIVATE' | 'GOVERNMENT';
+export type KycStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
+export type PaymentChannel = 'MPESA_STK' | 'MPESA_C2B' | 'VISA' | 'MASTERCARD';
+export type TransactionStatus = 'PENDING' | 'COMPLETED' | 'FAILED' | 'REVERSED';
+export type UserRole = 'MERCHANT' | 'COMPLIANCE_ADMIN';
+
+export interface Merchant {
+  id: string;
+  businessName: string;
+  merchantType: MerchantType;
+  registrationNumber: string;
+  kraPin: string;
+  contactEmail: string;
+  contactPhone: string;
+  settlementAccount: string;
+  kycDocuments: string[];
+  kycStatus: KycStatus;
+  consentAccepted: boolean;
+  createdAt: string;
+}
+
+export interface Transaction {
+  id: string;
+  reference: string;
+  merchantId: string;
+  merchantName: string;
+  channel: PaymentChannel;
+  amountKes: number;
+  customerPhoneOrCard: string;
+  status: TransactionStatus;
+  providerRef: string;
+  idempotencyKey: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Settlement {
+  id: string;
+  merchantId: string;
+  merchantName: string;
+  grossKes: number;
+  feeKes: number;
+  netKes: number;
+  transactionCount: number;
+  status: 'SETTLED' | 'PENDING_RECONCILIATION';
+  settledAt: string;
+}
+
+export interface AuditLog {
+  id: string;
+  actor: string;
+  action: string;
+  entity: string;
+  details: string;
+  timestamp: string;
+}
