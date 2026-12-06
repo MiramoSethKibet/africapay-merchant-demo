@@ -19,6 +19,13 @@ export interface Merchant {
   createdAt: string;
 }
 
+export interface GatewayTrace {
+  endpoint: string;
+  requestPayload: Record<string, unknown>;
+  responsePayload: Record<string, unknown>;
+  callbackPayload?: Record<string, unknown>;
+}
+
 export interface Transaction {
   id: string;
   reference: string;
@@ -32,6 +39,7 @@ export interface Transaction {
   idempotencyKey: string;
   createdAt: string;
   updatedAt: string;
+  gatewayTrace?: GatewayTrace;
 }
 
 export interface Settlement {

@@ -115,7 +115,21 @@ async function sendDarajaStkPush(params: {
   if (!res.ok || data.ResponseCode !== '0') {
     throw new Error(data.errorMessage || data.ResponseDescription || `Daraja STK Push failed (${res.status})`);
   }
-  return data;
+  return {
+    requestPayload: {
+      BusinessShortCode: payload.BusinessShortCode,
+      Timestamp: payload.Timestamp,
+      TransactionType: payload.TransactionType,
+      Amount: payload.Amount,
+      PartyA: payload.PartyA,
+      PartyB: payload.PartyB,
+      PhoneNumber: payload.PhoneNumber,
+      CallBackURL: payload.CallBackURL,
+      AccountReference: payload.AccountReference,
+      TransactionDesc: payload.TransactionDesc,
+    },
+    responsePayload: data,
+  };
 }
 
 // In-memory mocked datastore (seeded for live interview demo)
@@ -388,17 +402,39 @@ app.post('/api/payments/initiate', async (req, res) => {
   const reference = `AP-${Date.now().toString().slice(-6)}`;
   let providerRef = `ws_CO_${Date.now().toString().slice(-8)}`;
   let darajaMessage: string | undefined;
+  let gatewayTrace: Transaction['gatewayTrace'] = {
+    endpoint: 'LOCAL_MOCK_GATEWAY',
+    requestPayload: {
+      merchantId: merchant.id,
+      channel: channel || 'MPESA_STK',
+      amountKes: Number(amountKes),
+      customerPhoneOrCard: customerPhoneOrCard || '+254704344030',
+      idempotencyKey: key,
+    },
+    responsePayload: {
+      status: 'PENDING',
+      reference,
+      providerRef,
+      message: 'Simulated payment prompt queued',
+    },
+  };
 
   if (channel === 'MPESA_STK' && useDarajaSandbox && isDarajaConfigured()) {
     try {
-      const darajaRes = await sendDarajaStkPush({
+      const darajaResult = await sendDarajaStkPush({
         amount: Number(amountKes),
         phone: customerPhoneOrCard || '+254708374149',
         accountRef: reference,
         description: merchant.businessName,
       });
+      const darajaRes = darajaResult.responsePayload;
       providerRef = darajaRes.CheckoutRequestID || providerRef;
       darajaMessage = darajaRes.CustomerMessage || darajaRes.ResponseDescription;
+      gatewayTrace = {
+        endpoint: `${DARAJA_BASE_URL}/mpesa/stkpush/v1/processrequest`,
+        requestPayload: darajaResult.requestPayload,
+        responsePayload: darajaRes,
+      };
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Daraja Sandbox request failed';
       return res.status(502).json({ error: msg });
@@ -419,6 +455,7 @@ app.post('/api/payments/initiate', async (req, res) => {
     idempotencyKey: key,
     createdAt: now,
     updatedAt: now,
+    gatewayTrace,
   };
 
   transactions.unshift(txn);
@@ -452,6 +489,9 @@ app.post('/api/daraja/callback', (req, res) => {
   }
 
   txn.updatedAt = new Date().toISOString();
+  if (txn.gatewayTrace) {
+    txn.gatewayTrace.callbackPayload = req.body;
+  }
   if (resultCode === 0) {
     const items: Array<{ Name: string; Value?: string | number }> =
       stkCallback.CallbackMetadata?.Item || [];
@@ -495,6 +535,15 @@ app.post('/api/payments/webhook', (req, res) => {
       : `CARD-${Math.floor(100000 + Math.random() * 900000)}`;
 
     createSettlementForTxn(txn);
+  }
+  if (txn.gatewayTrace) {
+    txn.gatewayTrace.callbackPayload = {
+      source: 'SIMULATED_WEBHOOK',
+      transactionId: txn.id,
+      status: txn.status,
+      providerRef: txn.providerRef,
+      updatedAt: txn.updatedAt,
+    };
   }
 
   addAudit('Payment Webhook', `PAYMENT_${status}`, txn.id, `Callback processed (${txn.providerRef})`);

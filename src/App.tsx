@@ -1115,7 +1115,49 @@ export default function App() {
                       >
                         Simulate Reversal
                       </button>
+                      <button
+                        type="button"
+                        onClick={refreshAll}
+                        className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                      >
+                        Refresh Status
+                      </button>
                     </div>
+
+                    {activeTxn.gatewayTrace && (
+                      <div className="rounded-xl border border-slate-800 bg-slate-950 p-3.5 text-[11px] text-slate-200">
+                        <div className="mb-2 flex items-center justify-between border-b border-slate-800 pb-1.5">
+                          <span className="font-bold text-emerald-400">Gateway / Daraja API Log</span>
+                          <span className="truncate max-w-[210px] font-mono text-[10px] text-slate-400">
+                            {activeTxn.gatewayTrace.endpoint}
+                          </span>
+                        </div>
+                        <div className="space-y-2.5 font-mono">
+                          <div>
+                            <div className="mb-1 text-[10px] font-bold uppercase text-sky-400">Request Payload</div>
+                            <pre className="max-h-28 overflow-auto rounded bg-slate-900 p-2 text-[10px] leading-relaxed">
+                              {JSON.stringify(activeTxn.gatewayTrace.requestPayload, null, 2)}
+                            </pre>
+                          </div>
+                          <div>
+                            <div className="mb-1 text-[10px] font-bold uppercase text-emerald-400">Gateway Response</div>
+                            <pre className="max-h-28 overflow-auto rounded bg-slate-900 p-2 text-[10px] leading-relaxed">
+                              {JSON.stringify(activeTxn.gatewayTrace.responsePayload, null, 2)}
+                            </pre>
+                          </div>
+                          {activeTxn.gatewayTrace.callbackPayload && (
+                            <div>
+                              <div className="mb-1 text-[10px] font-bold uppercase text-amber-400">
+                                Callback / Webhook Payload
+                              </div>
+                              <pre className="max-h-28 overflow-auto rounded bg-slate-900 p-2 text-[10px] leading-relaxed">
+                                {JSON.stringify(activeTxn.gatewayTrace.callbackPayload, null, 2)}
+                              </pre>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-6 text-center text-xs text-slate-500">
