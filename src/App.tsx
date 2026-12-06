@@ -441,6 +441,23 @@ export default function App() {
     await refreshAll();
   }
 
+  async function handleRefundTransaction(transactionId: string) {
+    setBanner(null);
+    const res = await fetch(`/api/transactions/${transactionId}/refund`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reason: 'Merchant-initiated customer refund' }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      setBanner({ text: data.error || 'Refund failed', isError: true });
+      return;
+    }
+    if (activeTxn?.id === transactionId) setActiveTxn(data.transaction);
+    setBanner({ text: `Transaction ${transactionId} refunded and settlement adjusted.` });
+    await refreshAll();
+  }
+
   function exportSettlementsCsv() {
     const headers = ['Batch ID', 'Merchant', 'Gross KES', 'Fee KES', 'Net KES', 'Status', 'Settled At'];
     const rows = settlements.map((s) => [
@@ -521,7 +538,7 @@ export default function App() {
     if (status.includes('PENDING')) {
       return 'bg-amber-50 text-amber-700 border-amber-200';
     }
-    if (status.includes('REJECTED') || status.includes('FAILED') || status.includes('REVERSED')) {
+    if (status.includes('REJECTED') || status.includes('FAILED') || status.includes('REVERSED') || status.includes('REFUNDED')) {
       return 'bg-red-50 text-red-700 border-red-200';
     }
     return 'bg-slate-100 text-slate-700 border-slate-200';
@@ -2313,6 +2330,7 @@ export default function App() {
                         <th className="px-3 py-2.5">Rail</th>
                         <th className="px-3 py-2.5">KES</th>
                         <th className="px-3 py-2.5">Status</th>
+                        <th className="px-3 py-2.5">Action</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-200">
@@ -2331,6 +2349,19 @@ export default function App() {
                           </td>
                           <td className="px-3 py-2.5">
                             <StatusBadge status={tx.status} />
+                          </td>
+                          <td className="px-3 py-2.5">
+                            {tx.status === 'COMPLETED' ? (
+                              <button
+                                type="button"
+                                onClick={() => handleRefundTransaction(tx.id)}
+                                className="rounded border border-red-200 bg-red-50 px-2 py-0.5 text-[11px] font-semibold text-red-700 hover:bg-red-100"
+                              >
+                                Refund
+                              </button>
+                            ) : (
+                              <span className="text-[11px] text-slate-400">—</span>
+                            )}
                           </td>
                         </tr>
                       ))}

@@ -1,7 +1,7 @@
 export type MerchantType = 'PRIVATE' | 'GOVERNMENT';
 export type KycStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
 export type PaymentChannel = 'MPESA_STK' | 'MPESA_C2B' | 'VISA' | 'MASTERCARD';
-export type TransactionStatus = 'PENDING' | 'COMPLETED' | 'FAILED' | 'REVERSED';
+export type TransactionStatus = 'PENDING' | 'COMPLETED' | 'FAILED' | 'REVERSED' | 'REFUNDED';
 export type UserRole = 'MERCHANT' | 'COMPLIANCE_ADMIN';
 
 export interface UserAccount {
