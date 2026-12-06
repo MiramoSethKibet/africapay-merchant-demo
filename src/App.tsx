@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import type {
   AuditLog,
+  KycFileMeta,
   KycStatus,
   Merchant,
   MerchantType,
@@ -81,6 +82,11 @@ export default function App() {
     'MASTERCARD',
   ]);
   const [kycDocs, setKycDocs] = useState<string[]>(['CR12_Certificate.pdf', 'KRA_PIN_Cert.pdf']);
+  const [uploadedKycFiles, setUploadedKycFiles] = useState<
+    { fileName: string; mimeType: string; sizeBytes: number; dataBase64: string }[]
+  >([]);
+  const [confirmSubmitOpen, setConfirmSubmitOpen] = useState(false);
+  const [previewFile, setPreviewFile] = useState<KycFileMeta | null>(null);
   const [customDoc, setCustomDoc] = useState('');
   const [consentAccepted, setConsentAccepted] = useState(true);
 
@@ -195,17 +201,36 @@ export default function App() {
 
   function removeKycDoc(docName: string) {
     setKycDocs(kycDocs.filter((d) => d !== docName));
+    setUploadedKycFiles(uploadedKycFiles.filter((f) => f.fileName !== docName));
   }
 
   function handleKycFileSelect(e: React.ChangeEvent<HTMLInputElement>) {
     const files = e.target.files;
     if (!files || files.length === 0) return;
-    const newNames = Array.from(files)
-      .map((f) => f.name)
-      .filter((name) => !kycDocs.includes(name));
-    if (newNames.length > 0) {
-      setKycDocs([...kycDocs, ...newNames]);
-    }
+
+    Array.from(files).forEach((file) => {
+      if (file.size > 2 * 1024 * 1024) {
+        setBanner({ text: `${file.name} exceeds 2 MB limit for SQLite upload.`, isError: true });
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        const result = typeof reader.result === 'string' ? reader.result : '';
+        if (!result) return;
+        setKycDocs((prev) => (prev.includes(file.name) ? prev : [...prev, file.name]));
+        setUploadedKycFiles((prev) => [
+          ...prev.filter((f) => f.fileName !== file.name),
+          {
+            fileName: file.name,
+            mimeType: file.type || 'application/octet-stream',
+            sizeBytes: file.size,
+            dataBase64: result,
+          },
+        ]);
+        setBanner({ text: `Attached ${file.name} (${Math.ceil(file.size / 1024)} KB) for SQLite storage.` });
+      };
+      reader.readAsDataURL(file);
+    });
     e.target.value = '';
   }
 
@@ -238,8 +263,18 @@ export default function App() {
     setBanner(null);
   }
 
-  async function handleRegisterMerchant(e: React.FormEvent) {
+  function handleRegisterMerchant(e: React.FormEvent) {
     e.preventDefault();
+    setBanner(null);
+    if (!consentAccepted) {
+      setBanner({ text: 'Please accept the Kenya Data Protection Act consent before submitting.', isError: true });
+      return;
+    }
+    setConfirmSubmitOpen(true);
+  }
+
+  async function submitConfirmedMerchant() {
+    setConfirmSubmitOpen(false);
     setBanner(null);
     const res = await fetch('/api/merchants', {
       method: 'POST',
@@ -256,6 +291,7 @@ export default function App() {
         password: onboardPassword,
         supportedRails: preferredRails,
         kycDocuments: kycDocs,
+        kycFiles: uploadedKycFiles,
         consentAccepted,
       }),
     });
@@ -279,6 +315,7 @@ export default function App() {
     setContactPhone('');
     setSettlementAccount('');
     setOnboardPaybill('');
+    setUploadedKycFiles([]);
     setStep(1);
     await refreshAll();
   }
@@ -620,10 +657,141 @@ export default function App() {
     </div>
   ) : null;
 
+  const confirmModal = confirmSubmitOpen ? (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Confirm Application Submission"
+    >
+      <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl">
+        <div className="mb-4 border-b border-slate-100 pb-3">
+          <h3 className="text-base font-bold text-navy-950">Confirm Merchant Onboarding Data</h3>
+          <p className="mt-0.5 text-xs text-slate-500">
+            Please review your details before final submission. Your account will remain PENDING until approved.
+          </p>
+        </div>
+
+        <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs text-slate-700">
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <span className="font-semibold text-slate-500">Business:</span>{' '}
+              <strong className="text-navy-950">{businessName}</strong>
+            </div>
+            <div>
+              <span className="font-semibold text-slate-500">Category:</span> {merchantType}
+            </div>
+            <div>
+              <span className="font-semibold text-slate-500">Reg No:</span> {registrationNumber}
+            </div>
+            <div>
+              <span className="font-semibold text-slate-500">KRA PIN:</span> {kraPin}
+            </div>
+            <div>
+              <span className="font-semibold text-slate-500">Login Email:</span> {contactEmail || 'Auto-generated'}
+            </div>
+            <div>
+              <span className="font-semibold text-slate-500">Phone:</span> {contactPhone || '+254700000000'}
+            </div>
+            <div>
+              <span className="font-semibold text-slate-500">Settlement:</span> {settlementAccount || 'KCB-000112233'}
+            </div>
+            <div>
+              <span className="font-semibold text-slate-500">Paybill:</span> {onboardPaybill || 'Auto-assigned'}
+            </div>
+          </div>
+          <div className="border-t border-slate-200 pt-2">
+            <span className="font-semibold text-slate-500">Payment Rails:</span>{' '}
+            {preferredRails.join(', ')}
+          </div>
+          <div>
+            <span className="font-semibold text-slate-500">KYC Docs ({kycDocs.length}):</span>{' '}
+            {kycDocs.join(', ')}
+            {uploadedKycFiles.length > 0 && (
+              <span className="ml-1.5 font-semibold text-mpesa-600">
+                ({uploadedKycFiles.length} file(s) ready for SQLite BLOB storage)
+              </span>
+            )}
+          </div>
+        </div>
+
+        <div className="mt-5 flex justify-end gap-2.5">
+          <button
+            type="button"
+            onClick={() => setConfirmSubmitOpen(false)}
+            className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            Edit Details
+          </button>
+          <button
+            type="button"
+            onClick={submitConfirmedMerchant}
+            className="rounded-lg bg-mpesa-500 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-mpesa-600"
+          >
+            Confirm & Submit Application
+          </button>
+        </div>
+      </div>
+    </div>
+  ) : null;
+
+  const filePreviewModal = previewFile ? (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-sm"
+      role="dialog"
+      aria-modal="true"
+      aria-label="KYC Document Preview"
+    >
+      <div className="flex max-h-[90vh] w-full max-w-3xl flex-col rounded-2xl border border-slate-200 bg-white shadow-2xl">
+        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
+          <div>
+            <h3 className="text-sm font-bold text-navy-950">{previewFile.fileName}</h3>
+            <p className="text-[11px] text-slate-500">
+              {previewFile.mimeType} · {Math.ceil(previewFile.sizeBytes / 1024)} KB · Stored in SQLite
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <a
+              href={`/api/kyc-files/${previewFile.id}`}
+              target="_blank"
+              rel="noreferrer"
+              className="rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-navy-900 hover:bg-slate-100"
+            >
+              Open in New Tab
+            </a>
+            <button
+              type="button"
+              onClick={() => setPreviewFile(null)}
+              className="rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-900"
+            >
+              Close
+            </button>
+          </div>
+        </div>
+        <div className="flex-1 overflow-auto bg-slate-100 p-4">
+          {previewFile.mimeType.startsWith('image/') ? (
+            <img
+              src={`/api/kyc-files/${previewFile.id}`}
+              alt={previewFile.fileName}
+              className="mx-auto max-h-[70vh] rounded-lg shadow"
+            />
+          ) : (
+            <iframe
+              src={`/api/kyc-files/${previewFile.id}`}
+              title={previewFile.fileName}
+              className="h-[70vh] w-full rounded-lg border border-slate-200 bg-white"
+            />
+          )}
+        </div>
+      </div>
+    </div>
+  ) : null;
+
   if (!currentUser) {
     return (
       <div className="min-h-screen bg-slate-100 px-4 py-10">
         {toastPopup}
+        {confirmModal}
         <div className="mx-auto max-w-5xl">
           <div className="mb-8 flex items-center justify-between">
             <div className="flex items-center gap-3">
@@ -829,6 +997,25 @@ export default function App() {
                       value={onboardPaybill}
                       onChange={(e) => setOnboardPaybill(e.target.value)}
                       placeholder="Preferred Paybill (optional)"
+                    />
+                  </div>
+                  <div className="flex items-center justify-between rounded-lg border border-dashed border-slate-300 bg-slate-50 px-3 py-2 text-xs">
+                    <span className="truncate text-slate-600">
+                      KYC Docs: {kycDocs.length} ({uploadedKycFiles.length} uploaded)
+                    </span>
+                    <label
+                      htmlFor="signup-kyc-file"
+                      className="cursor-pointer rounded bg-white px-2.5 py-1 font-semibold text-navy-900 shadow-sm hover:bg-sky-50"
+                    >
+                      Attach Files...
+                    </label>
+                    <input
+                      id="signup-kyc-file"
+                      type="file"
+                      multiple
+                      accept=".pdf,.png,.jpg,.jpeg"
+                      onChange={handleKycFileSelect}
+                      className="sr-only"
                     />
                   </div>
                   <label className="flex items-start gap-2 rounded-lg bg-sky-50 p-2.5 text-[11px] text-sky-950">
@@ -1061,6 +1248,8 @@ export default function App() {
 
         <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
           {toastPopup}
+          {confirmModal}
+          {filePreviewModal}
 
           {/* Verdict Row (Role-Scoped KPI Cards) */}
           {isMerchantView ? (
@@ -1705,15 +1894,29 @@ export default function App() {
                           </div>
                         </td>
                         <td className="px-3.5 py-3">
-                          <div className="flex max-w-[180px] flex-wrap gap-1">
-                            {m.kycDocuments.map((doc) => (
-                              <span
-                                key={doc}
-                                className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-700"
-                              >
-                                {doc}
-                              </span>
-                            ))}
+                          <div className="flex max-w-[210px] flex-wrap gap-1">
+                            {m.kycDocuments.map((doc) => {
+                              const stored = m.kycFiles?.find((f) => f.fileName === doc);
+                              return stored ? (
+                                <button
+                                  key={doc}
+                                  type="button"
+                                  onClick={() => setPreviewFile(stored)}
+                                  className="inline-flex items-center gap-1 rounded border border-sky-200 bg-sky-50 px-1.5 py-0.5 text-[11px] font-semibold text-navy-900 hover:bg-sky-100"
+                                  title="Preview uploaded KYC file from SQLite"
+                                >
+                                  <span>{doc}</span>
+                                  <span className="text-[10px] text-sky-700">View</span>
+                                </button>
+                              ) : (
+                                <span
+                                  key={doc}
+                                  className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-700"
+                                >
+                                  {doc}
+                                </span>
+                              );
+                            })}
                           </div>
                         </td>
                         <td className="px-3.5 py-3">

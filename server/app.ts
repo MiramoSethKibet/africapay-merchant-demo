@@ -4,6 +4,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { initDatabase } from './db';
 import type {
+  KycFileMeta,
   KycStatus,
   Merchant,
   PaymentChannel,
@@ -157,7 +158,7 @@ export function createApp(dbPath?: string) {
   const store = initDatabase(dbPath);
   const app = express();
   app.use(cors());
-  app.use(express.json());
+  app.use(express.json({ limit: '10mb' }));
 
   function createSettlementForTxn(txn: Transaction) {
     const fee = Number((txn.amountKes * 0.015).toFixed(2));
@@ -284,6 +285,14 @@ export function createApp(dbPath?: string) {
     }
   });
 
+  app.get('/api/kyc-files/:id', (req, res) => {
+    const file = store.findKycFileById(req.params.id);
+    if (!file) return res.status(404).json({ error: 'KYC file not found' });
+    res.setHeader('Content-Type', file.mimeType);
+    res.setHeader('Content-Disposition', `inline; filename="${file.fileName.replace(/"/g, '')}"`);
+    return res.send(file.dataBlob);
+  });
+
   app.get('/api/merchants', (_req, res) => {
     res.json(store.listMerchants());
   });
@@ -300,6 +309,7 @@ export function createApp(dbPath?: string) {
       paybillNumber,
       supportedRails,
       kycDocuments,
+      kycFiles,
       consentAccepted,
       password,
     } = req.body;
@@ -354,9 +364,31 @@ export function createApp(dbPath?: string) {
 
     store.insertMerchant(newMerchant);
     store.insertUser(newUser);
+
+    const savedFiles: KycFileMeta[] = [];
+    if (Array.isArray(kycFiles)) {
+      const uploadedAt = new Date().toISOString();
+      kycFiles.forEach((f: { fileName?: string; mimeType?: string; dataBase64?: string }, idx: number) => {
+        if (!f?.fileName || !f?.dataBase64) return;
+        const cleanBase64 = f.dataBase64.includes(',') ? f.dataBase64.split(',')[1] : f.dataBase64;
+        const buffer = Buffer.from(cleanBase64, 'base64');
+        const meta: KycFileMeta = {
+          id: `KYC-${merchantId}-${idx + 1}`,
+          merchantId,
+          fileName: f.fileName,
+          mimeType: f.mimeType || 'application/octet-stream',
+          sizeBytes: buffer.length,
+          uploadedAt,
+        };
+        store.insertKycFile({ ...meta, dataBlob: buffer });
+        savedFiles.push(meta);
+      });
+    }
+
     store.insertAuditLog('Merchant Portal', 'MERCHANT_REGISTERED', newMerchant.id, `Onboarded ${businessName} (${newMerchant.merchantType})`);
     res.status(201).json({
       ...newMerchant,
+      kycFiles: savedFiles,
       credentials: { email: newUser.email, password: newUser.password },
       user: { id: newUser.id, email: newUser.email, name: newUser.name, role: newUser.role, merchantId: newUser.merchantId },
     });

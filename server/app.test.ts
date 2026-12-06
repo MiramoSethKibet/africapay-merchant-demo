@@ -125,4 +125,39 @@ describe('AfricaPay Demo API (SQLite + Dual Approval + Refunds)', () => {
     expect(stlRes.status).toBe(200);
     expect(stlRes.body.some((s: { netKes: number }) => s.netKes === -2000)).toBe(true);
   });
+
+  it('stores uploaded KYC files in SQLite BLOB and serves them for admin preview', async () => {
+    const app = createApp(':memory:');
+    const samplePdfBase64 = Buffer.from('%PDF-1.4 sample kyc content').toString('base64');
+
+    const regRes = await request(app).post('/api/merchants').send({
+      businessName: 'Kisumu Lake Logistics',
+      merchantType: 'PRIVATE',
+      registrationNumber: 'PVT-334455',
+      kraPin: 'P051334455K',
+      contactEmail: 'docs@kisumulake.co.ke',
+      kycDocuments: ['CR12.pdf'],
+      kycFiles: [
+        {
+          fileName: 'CR12.pdf',
+          mimeType: 'application/pdf',
+          dataBase64: `data:application/pdf;base64,${samplePdfBase64}`,
+        },
+      ],
+      consentAccepted: true,
+    });
+
+    expect(regRes.status).toBe(201);
+    expect(regRes.body.kycFiles).toHaveLength(1);
+    const fileId = regRes.body.kycFiles[0].id;
+
+    const listRes = await request(app).get('/api/merchants');
+    const created = listRes.body.find((m: { id: string }) => m.id === regRes.body.id);
+    expect(created.kycFiles).toHaveLength(1);
+
+    const fileRes = await request(app).get(`/api/kyc-files/${fileId}`);
+    expect(fileRes.status).toBe(200);
+    expect(fileRes.headers['content-type']).toContain('application/pdf');
+    expect(Buffer.from(fileRes.body).toString()).toContain('%PDF-1.4 sample kyc content');
+  });
 });

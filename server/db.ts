@@ -4,6 +4,7 @@ import path from 'path';
 import type {
   AuditLog,
   GatewayTrace,
+  KycFileMeta,
   KycStatus,
   Merchant,
   PaymentChannel,
@@ -86,6 +87,16 @@ export function initDatabase(dbPath?: string) {
       entity TEXT NOT NULL,
       details TEXT NOT NULL,
       timestamp TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS kyc_files (
+      id TEXT PRIMARY KEY,
+      merchantId TEXT NOT NULL,
+      fileName TEXT NOT NULL,
+      mimeType TEXT NOT NULL,
+      sizeBytes INTEGER NOT NULL,
+      dataBlob BLOB NOT NULL,
+      uploadedAt TEXT NOT NULL
     );
   `);
 
@@ -252,7 +263,13 @@ export function createDbStore(db: Database.Database) {
     },
     listMerchants(): Merchant[] {
       const rows = db.prepare('SELECT * FROM merchants ORDER BY createdAt DESC').all() as Record<string, unknown>[];
-      return rows.map(mapMerchantRow);
+      return rows.map((row) => {
+        const m = mapMerchantRow(row);
+        m.kycFiles = db
+          .prepare('SELECT id, merchantId, fileName, mimeType, sizeBytes, uploadedAt FROM kyc_files WHERE merchantId = ?')
+          .all(m.id) as KycFileMeta[];
+        return m;
+      });
     },
     countMerchants(): number {
       return (db.prepare('SELECT COUNT(*) as c FROM merchants').get() as { c: number }).c;
@@ -339,6 +356,16 @@ export function createDbStore(db: Database.Database) {
       db.prepare('INSERT INTO audit_logs (id, actor, action, entity, details, timestamp) VALUES (?, ?, ?, ?, ?, ?)').run(
         `AUD-${count + 1}`, actor, action, entity, details, new Date().toISOString()
       );
+    },
+    insertKycFile(file: KycFileMeta & { dataBlob: Buffer }) {
+      db.prepare(
+        'INSERT INTO kyc_files (id, merchantId, fileName, mimeType, sizeBytes, dataBlob, uploadedAt) VALUES (?, ?, ?, ?, ?, ?, ?)'
+      ).run(file.id, file.merchantId, file.fileName, file.mimeType, file.sizeBytes, file.dataBlob, file.uploadedAt);
+    },
+    findKycFileById(id: string): (KycFileMeta & { dataBlob: Buffer }) | undefined {
+      return db.prepare('SELECT * FROM kyc_files WHERE id = ?').get(id) as
+        | (KycFileMeta & { dataBlob: Buffer })
+        | undefined;
     },
   };
 }

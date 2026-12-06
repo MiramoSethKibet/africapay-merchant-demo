@@ -13,6 +13,15 @@ export interface UserAccount {
   merchantId?: string;
 }
 
+export interface KycFileMeta {
+  id: string;
+  merchantId: string;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  uploadedAt: string;
+}
+
 export interface Merchant {
   id: string;
   businessName: string;
@@ -25,6 +34,7 @@ export interface Merchant {
   paybillNumber?: string;
   supportedRails?: PaymentChannel[];
   kycDocuments: string[];
+  kycFiles?: KycFileMeta[];
   kycStatus: KycStatus;
   merchantStatus: KycStatus;
   consentAccepted: boolean;
