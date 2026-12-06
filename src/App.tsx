@@ -115,6 +115,18 @@ export default function App() {
     setKycDocs(kycDocs.filter((d) => d !== docName));
   }
 
+  function handleKycFileSelect(e: React.ChangeEvent<HTMLInputElement>) {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+    const newNames = Array.from(files)
+      .map((f) => f.name)
+      .filter((name) => !kycDocs.includes(name));
+    if (newNames.length > 0) {
+      setKycDocs([...kycDocs, ...newNames]);
+    }
+    e.target.value = '';
+  }
+
   async function handleRegisterMerchant(e: React.FormEvent) {
     e.preventDefault();
     setBanner(null);
@@ -572,16 +584,32 @@ export default function App() {
                 {step === 3 && (
                   <div className="space-y-3.5">
                     <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-3.5">
-                      <label htmlFor="kyc" className="mb-1.5 block text-xs font-semibold text-slate-700">
-                        {t.kycDoc}
-                      </label>
+                      <div className="mb-2 flex items-center justify-between gap-2">
+                        <label htmlFor="kyc-file" className="block text-xs font-semibold text-slate-700">
+                          {t.kycDoc}
+                        </label>
+                        <label
+                          htmlFor="kyc-file"
+                          className="cursor-pointer rounded-lg border border-navy-900/20 bg-white px-2.5 py-1 text-xs font-semibold text-navy-900 shadow-sm hover:bg-sky-50"
+                        >
+                          Browse Files...
+                        </label>
+                        <input
+                          id="kyc-file"
+                          type="file"
+                          multiple
+                          accept=".pdf,.png,.jpg,.jpeg"
+                          onChange={handleKycFileSelect}
+                          className="sr-only"
+                        />
+                      </div>
                       <div className="flex gap-2">
                         <input
                           id="kyc"
                           className={inputClass}
                           value={customDoc}
                           onChange={(e) => setCustomDoc(e.target.value)}
-                          placeholder="e.g. Business_Permit_2026.pdf"
+                          placeholder="Or type filename e.g. Business_Permit_2026.pdf"
                         />
                         <button
                           type="button"
