@@ -67,27 +67,39 @@ export default function App() {
   const [amountKes, setAmountKes] = useState('1500');
   const [customerPhoneOrCard, setCustomerPhoneOrCard] = useState('+254704344030');
   const [activeTxn, setActiveTxn] = useState<Transaction | null>(null);
+  const [darajaStatus, setDarajaStatus] = useState<{ configured: boolean; shortcode: string }>({
+    configured: false,
+    shortcode: '174379',
+  });
+  const [useDarajaSandbox, setUseDarajaSandbox] = useState(true);
 
   const t = copy[lang];
 
   async function refreshAll() {
     try {
-      const [mRes, tRes, sRes, aRes] = await Promise.all([
+      const [mRes, tRes, sRes, aRes, dRes] = await Promise.all([
         fetch('/api/merchants'),
         fetch('/api/transactions'),
         fetch('/api/settlements'),
         fetch('/api/audit-logs'),
+        fetch('/api/daraja/status'),
       ]);
-      const [mData, tData, sData, aData] = await Promise.all([
+      const [mData, tData, sData, aData, dData] = await Promise.all([
         mRes.json(),
         tRes.json(),
         sRes.json(),
         aRes.json(),
+        dRes.json(),
       ]);
       setMerchants(mData);
       setTransactions(tData);
       setSettlements(sData);
       setAuditLogs(aData);
+      setDarajaStatus({ configured: Boolean(dData?.configured), shortcode: dData?.shortcode || '174379' });
+      if (activeTxn) {
+        const updated = tData.find((tx: Transaction) => tx.id === activeTxn.id);
+        if (updated) setActiveTxn(updated);
+      }
       const firstApproved = mData.find((m: Merchant) => m.kycStatus === 'APPROVED');
       if (firstApproved && !selectedMerchantId) {
         setSelectedMerchantId(firstApproved.id);
@@ -195,6 +207,7 @@ export default function App() {
         amountKes: Number(amountKes),
         customerPhoneOrCard,
         idempotencyKey: `idem-${Date.now()}`,
+        useDarajaSandbox: channel === 'MPESA_STK' && useDarajaSandbox && darajaStatus.configured,
       }),
     });
     const data = await res.json();
@@ -203,7 +216,11 @@ export default function App() {
       return;
     }
     setActiveTxn(data.transaction);
-    setBanner({ text: `Payment ${data.transaction.id} initiated (PENDING). Trigger a webhook below.` });
+    setBanner({
+      text: data.darajaMessage
+        ? `Daraja Sandbox STK Push sent (${data.transaction.providerRef}): ${data.darajaMessage}`
+        : `Payment ${data.transaction.id} initiated (PENDING). Trigger a webhook below.`,
+    });
     await refreshAll();
   }
 
@@ -1007,6 +1024,31 @@ export default function App() {
                       />
                     </div>
                   </div>
+
+                  {channel === 'MPESA_STK' && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs">
+                      <div>
+                        <div className="font-semibold text-slate-800">
+                          Safaricom Daraja Sandbox (Shortcode {darajaStatus.shortcode})
+                        </div>
+                        <div className="text-[11px] text-slate-500">
+                          {darajaStatus.configured
+                            ? 'Live Daraja OAuth & STK Push enabled on server.'
+                            : 'Env vars not set on server — using local mock simulator.'}
+                        </div>
+                      </div>
+                      {darajaStatus.configured && (
+                        <label className="inline-flex cursor-pointer items-center gap-2 font-semibold text-mpesa-600">
+                          <input
+                            type="checkbox"
+                            checked={useDarajaSandbox}
+                            onChange={(e) => setUseDarajaSandbox(e.target.checked)}
+                          />
+                          <span>Use Live Sandbox</span>
+                        </label>
+                      )}
+                    </div>
+                  )}
 
                   <button
                     type="submit"

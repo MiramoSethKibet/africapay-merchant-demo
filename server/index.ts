@@ -18,6 +18,106 @@ app.use(express.json());
 
 const PORT = Number(process.env.PORT) || 4000;
 
+// Safaricom Daraja Sandbox configuration (set via Render Environment Variables)
+const DARAJA_ENV = process.env.DARAJA_ENV || 'sandbox';
+const DARAJA_BASE_URL =
+  DARAJA_ENV === 'production' ? 'https://api.safaricom.co.ke' : 'https://sandbox.safaricom.co.ke';
+const DARAJA_CONSUMER_KEY = process.env.DARAJA_CONSUMER_KEY || '';
+const DARAJA_CONSUMER_SECRET = process.env.DARAJA_CONSUMER_SECRET || '';
+const DARAJA_PASSKEY = process.env.DARAJA_PASSKEY || '';
+const DARAJA_SHORTCODE = process.env.DARAJA_SHORTCODE || '174379';
+const DARAJA_CALLBACK_URL =
+  process.env.DARAJA_CALLBACK_URL || 'https://africapay-merchant-demo.onrender.com/api/daraja/callback';
+
+function isDarajaConfigured() {
+  return Boolean(DARAJA_CONSUMER_KEY && DARAJA_CONSUMER_SECRET && DARAJA_PASSKEY);
+}
+
+function normalizeKenyanPhone(input: string): string {
+  const digits = input.replace(/\D/g, '');
+  if (digits.startsWith('254') && digits.length === 12) return digits;
+  if (digits.startsWith('0') && digits.length === 10) return `254${digits.slice(1)}`;
+  if ((digits.startsWith('7') || digits.startsWith('1')) && digits.length === 9) return `254${digits}`;
+  return digits;
+}
+
+function formatDarajaTimestamp(date = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return (
+    date.getFullYear().toString() +
+    pad(date.getMonth() + 1) +
+    pad(date.getDate()) +
+    pad(date.getHours()) +
+    pad(date.getMinutes()) +
+    pad(date.getSeconds())
+  );
+}
+
+async function getDarajaAccessToken(): Promise<string> {
+  const auth = Buffer.from(`${DARAJA_CONSUMER_KEY}:${DARAJA_CONSUMER_SECRET}`).toString('base64');
+  const res = await fetch(`${DARAJA_BASE_URL}/oauth/v1/generate?grant_type=client_credentials`, {
+    headers: { Authorization: `Basic ${auth}` },
+  });
+  if (!res.ok) {
+    const text = await res.text();
+    throw new Error(`Daraja OAuth failed (${res.status}): ${text}`);
+  }
+  const data = (await res.json()) as { access_token?: string };
+  if (!data.access_token) {
+    throw new Error('Daraja OAuth response missing access_token');
+  }
+  return data.access_token;
+}
+
+async function sendDarajaStkPush(params: {
+  amount: number;
+  phone: string;
+  accountRef: string;
+  description: string;
+}) {
+  const token = await getDarajaAccessToken();
+  const timestamp = formatDarajaTimestamp();
+  const password = Buffer.from(`${DARAJA_SHORTCODE}${DARAJA_PASSKEY}${timestamp}`).toString('base64');
+  const phone254 = normalizeKenyanPhone(params.phone);
+
+  const payload = {
+    BusinessShortCode: DARAJA_SHORTCODE,
+    Password: password,
+    Timestamp: timestamp,
+    TransactionType: 'CustomerPayBillOnline',
+    Amount: Math.round(params.amount),
+    PartyA: phone254,
+    PartyB: DARAJA_SHORTCODE,
+    PhoneNumber: phone254,
+    CallBackURL: DARAJA_CALLBACK_URL,
+    AccountReference: params.accountRef.slice(0, 12),
+    TransactionDesc: params.description.slice(0, 13),
+  };
+
+  const res = await fetch(`${DARAJA_BASE_URL}/mpesa/stkpush/v1/processrequest`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(payload),
+  });
+
+  const data = (await res.json()) as {
+    CheckoutRequestID?: string;
+    MerchantRequestID?: string;
+    ResponseCode?: string;
+    ResponseDescription?: string;
+    CustomerMessage?: string;
+    errorMessage?: string;
+  };
+
+  if (!res.ok || data.ResponseCode !== '0') {
+    throw new Error(data.errorMessage || data.ResponseDescription || `Daraja STK Push failed (${res.status})`);
+  }
+  return data;
+}
+
 // In-memory mocked datastore (seeded for live interview demo)
 const merchants: Merchant[] = [
   {
@@ -168,6 +268,15 @@ app.get('/api/health', (_req, res) => {
   res.json({ status: 'ok', service: 'africapay-demo-api', timestamp: new Date().toISOString() });
 });
 
+app.get('/api/daraja/status', (_req, res) => {
+  res.json({
+    configured: isDarajaConfigured(),
+    environment: DARAJA_ENV,
+    shortcode: DARAJA_SHORTCODE,
+    callbackUrl: DARAJA_CALLBACK_URL,
+  });
+});
+
 app.get('/api/merchants', (_req, res) => {
   res.json(merchants);
 });
@@ -234,13 +343,29 @@ app.get('/api/transactions', (_req, res) => {
   res.json(transactions);
 });
 
-app.post('/api/payments/initiate', (req, res) => {
-  const { merchantId, channel, amountKes, customerPhoneOrCard, idempotencyKey } = req.body as {
+function createSettlementForTxn(txn: Transaction) {
+  const fee = Number((txn.amountKes * 0.015).toFixed(2));
+  settlements.unshift({
+    id: `STL-${5001 + settlements.length}`,
+    merchantId: txn.merchantId,
+    merchantName: txn.merchantName,
+    grossKes: txn.amountKes,
+    feeKes: fee,
+    netKes: Number((txn.amountKes - fee).toFixed(2)),
+    transactionCount: 1,
+    status: 'PENDING_RECONCILIATION',
+    settledAt: new Date().toISOString(),
+  });
+}
+
+app.post('/api/payments/initiate', async (req, res) => {
+  const { merchantId, channel, amountKes, customerPhoneOrCard, idempotencyKey, useDarajaSandbox } = req.body as {
     merchantId: string;
     channel: PaymentChannel;
     amountKes: number;
     customerPhoneOrCard: string;
     idempotencyKey?: string;
+    useDarajaSandbox?: boolean;
   };
 
   const merchant = merchants.find((m) => m.id === merchantId);
@@ -260,25 +385,87 @@ app.post('/api/payments/initiate', (req, res) => {
     return res.json({ message: 'Duplicate request ignored (idempotent)', transaction: existing });
   }
 
+  const reference = `AP-${Date.now().toString().slice(-6)}`;
+  let providerRef = `ws_CO_${Date.now().toString().slice(-8)}`;
+  let darajaMessage: string | undefined;
+
+  if (channel === 'MPESA_STK' && useDarajaSandbox && isDarajaConfigured()) {
+    try {
+      const darajaRes = await sendDarajaStkPush({
+        amount: Number(amountKes),
+        phone: customerPhoneOrCard || '+254708374149',
+        accountRef: reference,
+        description: merchant.businessName,
+      });
+      providerRef = darajaRes.CheckoutRequestID || providerRef;
+      darajaMessage = darajaRes.CustomerMessage || darajaRes.ResponseDescription;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Daraja Sandbox request failed';
+      return res.status(502).json({ error: msg });
+    }
+  }
+
   const now = new Date().toISOString();
   const txn: Transaction = {
     id: `TXN-${9001 + transactions.length}`,
-    reference: `AP-${Date.now().toString().slice(-6)}`,
+    reference,
     merchantId: merchant.id,
     merchantName: merchant.businessName,
     channel: channel || 'MPESA_STK',
     amountKes: Number(amountKes),
     customerPhoneOrCard: customerPhoneOrCard || '+254704344030',
     status: 'PENDING',
-    providerRef: `ws_CO_${Date.now().toString().slice(-8)}`,
+    providerRef,
     idempotencyKey: key,
     createdAt: now,
     updatedAt: now,
   };
 
   transactions.unshift(txn);
-  addAudit('Payments API', 'PAYMENT_INITIATED', txn.id, `${txn.channel} KES ${txn.amountKes} for ${merchant.businessName}`);
-  res.status(201).json({ transaction: txn });
+  addAudit(
+    darajaMessage ? 'Daraja Sandbox API' : 'Payments API',
+    'PAYMENT_INITIATED',
+    txn.id,
+    `${txn.channel} KES ${txn.amountKes} for ${merchant.businessName} (${providerRef})`
+  );
+  res.status(201).json({ transaction: txn, darajaMessage });
+});
+
+app.post('/api/daraja/callback', (req, res) => {
+  const stkCallback = req.body?.Body?.stkCallback;
+  if (!stkCallback?.CheckoutRequestID) {
+    return res.status(400).json({ ResultCode: 1, ResultDesc: 'Invalid STK callback payload' });
+  }
+
+  const checkoutId = String(stkCallback.CheckoutRequestID);
+  const resultCode = Number(stkCallback.ResultCode);
+  const resultDesc = String(stkCallback.ResultDesc || '');
+  const txn = transactions.find((t) => t.providerRef === checkoutId);
+
+  if (!txn) {
+    addAudit('Daraja Callback', 'UNMATCHED_CALLBACK', checkoutId, resultDesc);
+    return res.json({ ResultCode: 0, ResultDesc: 'Accepted' });
+  }
+
+  if (txn.status !== 'PENDING') {
+    return res.json({ ResultCode: 0, ResultDesc: 'Already processed (idempotent)' });
+  }
+
+  txn.updatedAt = new Date().toISOString();
+  if (resultCode === 0) {
+    const items: Array<{ Name: string; Value?: string | number }> =
+      stkCallback.CallbackMetadata?.Item || [];
+    const receipt = items.find((i) => i.Name === 'MpesaReceiptNumber')?.Value;
+    txn.status = 'COMPLETED';
+    if (receipt) txn.providerRef = String(receipt);
+    createSettlementForTxn(txn);
+    addAudit('Daraja Callback', 'PAYMENT_COMPLETED', txn.id, `M-Pesa Receipt: ${txn.providerRef}`);
+  } else {
+    txn.status = 'FAILED';
+    addAudit('Daraja Callback', 'PAYMENT_FAILED', txn.id, resultDesc || `ResultCode ${resultCode}`);
+  }
+
+  return res.json({ ResultCode: 0, ResultDesc: 'Accepted' });
 });
 
 app.post('/api/payments/webhook', (req, res) => {
@@ -307,18 +494,7 @@ app.post('/api/payments/webhook', (req, res) => {
       ? `MP${Math.random().toString(36).substring(2, 8).toUpperCase()}`
       : `CARD-${Math.floor(100000 + Math.random() * 900000)}`;
 
-    const fee = Number((txn.amountKes * 0.015).toFixed(2));
-    settlements.unshift({
-      id: `STL-${5001 + settlements.length}`,
-      merchantId: txn.merchantId,
-      merchantName: txn.merchantName,
-      grossKes: txn.amountKes,
-      feeKes: fee,
-      netKes: Number((txn.amountKes - fee).toFixed(2)),
-      transactionCount: 1,
-      status: 'PENDING_RECONCILIATION',
-      settledAt: new Date().toISOString(),
-    });
+    createSettlementForTxn(txn);
   }
 
   addAudit('Payment Webhook', `PAYMENT_${status}`, txn.id, `Callback processed (${txn.providerRef})`);
