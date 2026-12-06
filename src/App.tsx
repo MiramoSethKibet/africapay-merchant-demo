@@ -1171,60 +1171,86 @@ export default function App() {
 
           {/* TAB 1: ONBOARDING & KYC */}
           {tab === 'onboarding' && (
-            <div className={isMerchantView ? 'grid grid-cols-1 items-start gap-6 lg:grid-cols-12' : 'mx-auto max-w-2xl'}>
+            <div className={isMerchantView ? 'grid grid-cols-1 items-start gap-6 lg:grid-cols-12' : 'mx-auto max-w-3xl'}>
               <section
-                className={`rounded-2xl border border-slate-200 bg-white p-6 shadow-sm ${
+                className={`rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-7 ${
                   isMerchantView ? 'lg:col-span-5' : ''
                 }`}
               >
-                <div className="mb-4 flex items-start justify-between gap-2">
+                <div className="mb-6 flex items-start justify-between gap-3 border-b border-slate-100 pb-4">
                   <div>
-                    <h2 className="text-base font-bold text-navy-950">{t.registerTitle}</h2>
-                    <p className="mt-0.5 text-xs text-slate-500">{t.registerSubtitle}</p>
+                    <h2 className="text-base font-bold tracking-tight text-navy-950 sm:text-lg">{t.registerTitle}</h2>
+                    <p className="mt-1 text-xs text-slate-500">{t.registerSubtitle}</p>
                   </div>
                   <button
                     type="button"
                     onClick={fillSampleMerchant}
-                    className="shrink-0 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-navy-900 hover:bg-slate-100"
+                    className="shrink-0 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-navy-900 transition hover:bg-slate-100"
                   >
                     {t.fillSample}
                   </button>
                 </div>
 
-                {/* 3-Step Stepper */}
-                <div className="mb-5 grid grid-cols-3 gap-2">
+                {/* Exquisite 3-Step Connected Progress Stepper */}
+                <div className="mb-7 flex items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50/70 px-4 py-3.5">
                   {(
                     [
-                      [1, t.step1],
-                      [2, t.step2],
-                      [3, t.step3],
-                    ] as [OnboardingStep, string][]
-                  ).map(([sNum, sLabel]) => {
+                      [1, t.step1, 'Entity & Tax'],
+                      [2, t.step2, 'Bank & Rails'],
+                      [3, t.step3, 'Docs & DPA'],
+                    ] as [OnboardingStep, string, string][]
+                  ).map(([sNum, sLabel, sSub], idx) => {
                     const isActive = step === sNum;
                     const isDone = step > sNum;
                     return (
-                      <button
-                        key={sNum}
-                        type="button"
-                        onClick={() => setStep(sNum)}
-                        className={`flex items-center gap-2 rounded-lg border px-2.5 py-2 text-left text-xs font-semibold transition ${
-                          isActive
-                            ? 'border-navy-900 bg-sky-50 text-navy-900'
-                            : isDone
-                            ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-                            : 'border-slate-200 bg-slate-50 text-slate-500 hover:bg-slate-100'
-                        }`}
-                      >
-                        <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-current bg-white text-[11px] font-bold">
-                          {isDone ? '✓' : sNum}
-                        </span>
-                        <span className="truncate">{sLabel}</span>
-                      </button>
+                      <React.Fragment key={sNum}>
+                        <button
+                          type="button"
+                          onClick={() => setStep(sNum)}
+                          className="group flex items-center gap-2.5 text-left focus:outline-none"
+                        >
+                          <span
+                            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-bold transition ${
+                              isDone
+                                ? 'bg-mpesa-500 text-white shadow-sm'
+                                : isActive
+                                ? 'bg-navy-900 text-white ring-4 ring-navy-900/15 shadow-sm'
+                                : 'border border-slate-300 bg-white text-slate-500 group-hover:border-navy-900/40'
+                            }`}
+                          >
+                            {isDone ? '✓' : sNum}
+                          </span>
+                          <span className="hidden sm:block">
+                            <span
+                              className={`block text-xs font-bold leading-tight ${
+                                isActive ? 'text-navy-950' : isDone ? 'text-mpesa-600' : 'text-slate-500'
+                              }`}
+                            >
+                              {sLabel}
+                            </span>
+                            <span className="block text-[10px] text-slate-400">{sSub}</span>
+                          </span>
+                          <span
+                            className={`text-xs font-bold sm:hidden ${
+                              isActive ? 'text-navy-950' : isDone ? 'text-mpesa-600' : 'text-slate-500'
+                            }`}
+                          >
+                            {sLabel}
+                          </span>
+                        </button>
+                        {idx < 2 && (
+                          <div
+                            className={`h-0.5 flex-1 rounded-full transition ${
+                              step > sNum ? 'bg-mpesa-500' : 'bg-slate-200'
+                            }`}
+                          />
+                        )}
+                      </React.Fragment>
                     );
                   })}
                 </div>
 
-                <form onSubmit={handleRegisterMerchant}>
+                <form onSubmit={handleRegisterMerchant} className="space-y-5">
                   {step === 1 && (
                     <div className="space-y-3.5">
                       <div>
