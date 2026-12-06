@@ -17,6 +17,7 @@ export interface Merchant {
   supportedRails?: PaymentChannel[];
   kycDocuments: string[];
   kycStatus: KycStatus;
+  merchantStatus: KycStatus;
   consentAccepted: boolean;
   createdAt: string;
 }

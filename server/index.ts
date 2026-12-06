@@ -147,6 +147,7 @@ const merchants: Merchant[] = [
     supportedRails: ['MPESA_STK', 'MPESA_C2B', 'VISA', 'MASTERCARD'],
     kycDocuments: ['Gazette_Notice.pdf', 'KRA_PIN_Cert.pdf', 'Signatory_ID.pdf'],
     kycStatus: 'APPROVED',
+    merchantStatus: 'APPROVED',
     consentAccepted: true,
     createdAt: '2026-11-28T09:15:00+03:00',
   },
@@ -163,6 +164,7 @@ const merchants: Merchant[] = [
     supportedRails: ['MPESA_STK', 'MPESA_C2B', 'VISA', 'MASTERCARD'],
     kycDocuments: ['CR12_Certificate.pdf', 'Business_Permit.pdf', 'Director_ID.pdf'],
     kycStatus: 'PENDING',
+    merchantStatus: 'PENDING',
     consentAccepted: true,
     createdAt: '2026-12-03T14:20:00+03:00',
   },
@@ -179,6 +181,7 @@ const merchants: Merchant[] = [
     supportedRails: ['MPESA_STK', 'MPESA_C2B', 'VISA', 'MASTERCARD'],
     kycDocuments: ['Ministry_Authorization.pdf', 'PSP_Compliance_Signoff.pdf'],
     kycStatus: 'APPROVED',
+    merchantStatus: 'APPROVED',
     consentAccepted: true,
     createdAt: '2026-12-01T10:00:00+03:00',
   },
@@ -310,6 +313,8 @@ app.post('/api/merchants', (req, res) => {
     contactEmail,
     contactPhone,
     settlementAccount,
+    paybillNumber,
+    supportedRails,
     kycDocuments,
     consentAccepted,
   } = req.body;
@@ -329,12 +334,17 @@ app.post('/api/merchants', (req, res) => {
     contactEmail: contactEmail || 'merchant@example.co.ke',
     contactPhone: contactPhone || '+254700000000',
     settlementAccount: settlementAccount || 'KCB-000112233',
-    paybillNumber: `40${1000 + merchants.length}`,
-    supportedRails: ['MPESA_STK', 'MPESA_C2B', 'VISA', 'MASTERCARD'],
-    kycDocuments: Array.isArray(kycDocuments) && kycDocuments.length > 0
-      ? kycDocuments
-      : ['Business_Registration.pdf', 'KRA_PIN.pdf'],
+    paybillNumber: paybillNumber || `40${1000 + merchants.length}`,
+    supportedRails:
+      Array.isArray(supportedRails) && supportedRails.length > 0
+        ? supportedRails
+        : ['MPESA_STK', 'MPESA_C2B', 'VISA', 'MASTERCARD'],
+    kycDocuments:
+      Array.isArray(kycDocuments) && kycDocuments.length > 0
+        ? kycDocuments
+        : ['Business_Registration.pdf', 'KRA_PIN.pdf'],
     kycStatus: 'PENDING',
+    merchantStatus: 'PENDING',
     consentAccepted: Boolean(consentAccepted),
     createdAt: new Date().toISOString(),
   };
@@ -358,6 +368,28 @@ app.patch('/api/merchants/:id/kyc', (req, res) => {
 
   merchant.kycStatus = kycStatus;
   addAudit('Compliance Officer', `KYC_${kycStatus}`, merchant.id, notes || `Updated KYC status to ${kycStatus}`);
+  res.json(merchant);
+});
+
+app.patch('/api/merchants/:id/approval', (req, res) => {
+  const { id } = req.params;
+  const { merchantStatus, notes } = req.body as { merchantStatus: KycStatus; notes?: string };
+  const merchant = merchants.find((m) => m.id === id);
+
+  if (!merchant) {
+    return res.status(404).json({ error: 'Merchant not found' });
+  }
+  if (!['APPROVED', 'REJECTED', 'PENDING'].includes(merchantStatus)) {
+    return res.status(400).json({ error: 'Invalid merchant approval status' });
+  }
+
+  merchant.merchantStatus = merchantStatus;
+  addAudit(
+    'Operations Admin',
+    `MERCHANT_${merchantStatus}`,
+    merchant.id,
+    notes || `Updated Merchant Account approval to ${merchantStatus}`
+  );
   res.json(merchant);
 });
 
@@ -415,8 +447,10 @@ app.post('/api/payments/initiate', async (req, res) => {
   if (!merchant) {
     return res.status(404).json({ error: 'Merchant not found' });
   }
-  if (merchant.kycStatus !== 'APPROVED') {
-    return res.status(403).json({ error: 'Merchant KYC must be APPROVED before accepting payments.' });
+  if (merchant.kycStatus !== 'APPROVED' || merchant.merchantStatus !== 'APPROVED') {
+    return res.status(403).json({
+      error: `Both KYC (${merchant.kycStatus}) and Merchant Account (${merchant.merchantStatus}) must be APPROVED before processing payments.`,
+    });
   }
   if (!amountKes || amountKes <= 0) {
     return res.status(400).json({ error: 'Amount in KES must be greater than 0.' });
