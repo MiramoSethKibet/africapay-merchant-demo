@@ -15,6 +15,7 @@ import { copy, type Lang } from './i18n';
 type Tab = 'onboarding' | 'checkout' | 'ledger' | 'audit';
 type OnboardingStep = 1 | 2 | 3;
 type KycFilter = 'ALL' | KycStatus;
+type RailFilter = 'ALL' | 'MPESA' | 'CARD';
 
 const PRESET_KYC_DOCS = [
   'CR12_Certificate.pdf',
@@ -23,10 +24,18 @@ const PRESET_KYC_DOCS = [
   'Gazette_Notice.pdf',
 ];
 
+const PAYMENT_RAILS: { id: PaymentChannel; title: string; subtitle: string; badge: string }[] = [
+  { id: 'MPESA_STK', title: 'M-Pesa STK Push', subtitle: 'Safaricom Daraja Prompt', badge: 'MPESA' },
+  { id: 'MPESA_C2B', title: 'M-Pesa Paybill', subtitle: 'C2B Till / Account', badge: 'MPESA' },
+  { id: 'VISA', title: 'Visa Card', subtitle: '3DS2 Card Gateway', badge: 'CARD' },
+  { id: 'MASTERCARD', title: 'Mastercard', subtitle: '3DS2 Card Gateway', badge: 'CARD' },
+];
+
 export default function App() {
   const [lang, setLang] = useState<Lang>('en');
   const [role, setRole] = useState<UserRole>('COMPLIANCE_ADMIN');
   const [tab, setTab] = useState<Tab>('onboarding');
+  const [hideBalances, setHideBalances] = useState(false);
 
   const [merchants, setMerchants] = useState<Merchant[]>([]);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
@@ -47,11 +56,12 @@ export default function App() {
   const [customDoc, setCustomDoc] = useState('');
   const [consentAccepted, setConsentAccepted] = useState(true);
 
-  // Directory filter state
+  // Filters
   const [kycFilter, setKycFilter] = useState<KycFilter>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
+  const [railFilter, setRailFilter] = useState<RailFilter>('ALL');
 
-  // Checkout form state
+  // Checkout state
   const [selectedMerchantId, setSelectedMerchantId] = useState('');
   const [channel, setChannel] = useState<PaymentChannel>('MPESA_STK');
   const [amountKes, setAmountKes] = useState('1500');
@@ -213,9 +223,34 @@ export default function App() {
     await refreshAll();
   }
 
-  const completedVolume = transactions
-    .filter((tx) => tx.status === 'COMPLETED')
+  function exportSettlementsCsv() {
+    const headers = ['Batch ID', 'Merchant', 'Gross KES', 'Fee KES', 'Net KES', 'Status', 'Settled At'];
+    const rows = settlements.map((s) => [
+      s.id,
+      `"${s.merchantName.replace(/"/g, '""')}"`,
+      s.grossKes,
+      s.feeKes,
+      s.netKes,
+      s.status,
+      s.settledAt,
+    ]);
+    const csv = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `africapay-settlements-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  const completedTxns = transactions.filter((tx) => tx.status === 'COMPLETED');
+  const completedVolume = completedTxns.reduce((sum, tx) => sum + tx.amountKes, 0);
+  const mpesaVolume = completedTxns
+    .filter((tx) => tx.channel.startsWith('MPESA'))
     .reduce((sum, tx) => sum + tx.amountKes, 0);
+  const mpesaShare = completedVolume > 0 ? Math.round((mpesaVolume / completedVolume) * 100) : 0;
+
   const pendingKycCount = merchants.filter((m) => m.kycStatus === 'PENDING').length;
   const approvedMerchants = merchants.filter((m) => m.kycStatus === 'APPROVED');
 
@@ -228,6 +263,12 @@ export default function App() {
       m.id.toLowerCase().includes(q) ||
       m.kraPin.toLowerCase().includes(q);
     return matchesStatus && matchesSearch;
+  });
+
+  const filteredTransactions = transactions.filter((tx) => {
+    if (railFilter === 'MPESA') return tx.channel.startsWith('MPESA');
+    if (railFilter === 'CARD') return tx.channel === 'VISA' || tx.channel === 'MASTERCARD';
+    return true;
   });
 
   const badgeClass = (status: string) => {
@@ -244,786 +285,968 @@ export default function App() {
   };
 
   const StatusBadge = ({ status }: { status: string }) => (
-    <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-bold ${badgeClass(status)}`}>
+    <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${badgeClass(status)}`}>
       <span className="h-1.5 w-1.5 rounded-full bg-current" />
       {status}
     </span>
   );
 
+  const RailBadge = ({ ch }: { ch: PaymentChannel }) => {
+    const isMpesa = ch.startsWith('MPESA');
+    return (
+      <span
+        className={`inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-bold ${
+          isMpesa ? 'bg-mpesa-500/15 text-mpesa-600' : 'bg-navy-900/10 text-navy-900'
+        }`}
+      >
+        {ch.replace('_', ' ')}
+      </span>
+    );
+  };
+
+  const navItems: { key: Tab; label: string; icon: string }[] = [
+    { key: 'onboarding', label: t.tabOnboarding, icon: '01' },
+    { key: 'checkout', label: t.tabCheckout, icon: '02' },
+    { key: 'ledger', label: t.tabLedger, icon: '03' },
+    { key: 'audit', label: t.tabAudit, icon: '04' },
+  ];
+
   const inputClass =
     'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-navy-900 focus:outline-none focus:ring-2 focus:ring-navy-900/15';
 
   return (
-    <div className="min-h-screen bg-slate-50">
-      {/* Top Bar */}
-      <header className="bg-gradient-to-r from-navy-950 via-navy-900 to-navy-800 text-white shadow-lg">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-5 py-4">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-teal-400 to-sky-500 text-sm font-extrabold tracking-wider text-white shadow-md">
+    <div className="min-h-screen bg-slate-50 pb-20 lg:flex lg:pb-0">
+      {/* Desktop Corporate Sidebar */}
+      <aside className="hidden w-64 shrink-0 flex-col justify-between bg-navy-950 text-white lg:flex">
+        <div>
+          <div className="flex items-center gap-3 border-b border-white/10 px-5 py-5">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-mpesa-500 to-sky-500 text-sm font-extrabold tracking-wider text-white shadow-md">
               AP
             </div>
             <div>
-              <h1 className="text-lg font-bold tracking-tight">AfricaPay Solutions</h1>
-              <p className="text-xs text-slate-300">{t.subtitle}</p>
+              <div className="text-base font-bold tracking-tight">AfricaPay</div>
+              <div className="text-[11px] text-slate-400">Farsight Africa Group</div>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="inline-flex rounded-lg border border-white/15 bg-white/10 p-1">
+          <nav className="space-y-1 px-3 py-5" aria-label="Primary navigation">
+            {navItems.map((item) => (
               <button
+                key={item.key}
                 type="button"
-                onClick={() => setRole('MERCHANT')}
-                className={`rounded-md px-3 py-1.5 text-xs font-semibold transition ${
-                  role === 'MERCHANT' ? 'bg-white text-navy-950 shadow-sm' : 'text-slate-200 hover:text-white'
+                onClick={() => setTab(item.key)}
+                className={`flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-left text-sm font-semibold transition ${
+                  tab === item.key
+                    ? 'bg-white/15 text-white shadow-sm'
+                    : 'text-slate-300 hover:bg-white/5 hover:text-white'
                 }`}
               >
-                {t.roleMerchant}
+                <span
+                  className={`flex h-6 w-6 items-center justify-center rounded-md text-[11px] font-bold ${
+                    tab === item.key ? 'bg-mpesa-500 text-white' : 'bg-white/10 text-slate-300'
+                  }`}
+                >
+                  {item.icon}
+                </span>
+                <span>{item.label}</span>
               </button>
-              <button
-                type="button"
-                onClick={() => setRole('COMPLIANCE_ADMIN')}
-                className={`rounded-md px-3 py-1.5 text-xs font-semibold transition ${
-                  role === 'COMPLIANCE_ADMIN' ? 'bg-white text-navy-950 shadow-sm' : 'text-slate-200 hover:text-white'
-                }`}
-              >
-                {t.roleAdmin}
-              </button>
-            </div>
+            ))}
+          </nav>
+        </div>
 
-            <div className="inline-flex rounded-lg border border-white/15 bg-white/10 p-1">
-              <button
-                type="button"
-                onClick={() => setLang('en')}
-                className={`rounded-md px-2.5 py-1.5 text-xs font-semibold transition ${
-                  lang === 'en' ? 'bg-white text-navy-950 shadow-sm' : 'text-slate-200 hover:text-white'
-                }`}
-              >
-                EN
-              </button>
-              <button
-                type="button"
-                onClick={() => setLang('sw')}
-                className={`rounded-md px-2.5 py-1.5 text-xs font-semibold transition ${
-                  lang === 'sw' ? 'bg-white text-navy-950 shadow-sm' : 'text-slate-200 hover:text-white'
-                }`}
-              >
-                SW
-              </button>
+        {/* Network Rail Status Card (Kenyan Gateway Pattern) */}
+        <div className="m-4 rounded-xl border border-white/10 bg-white/5 p-3.5 text-xs">
+          <div className="mb-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+            Gateway Rail Status
+          </div>
+          <div className="space-y-1.5 text-slate-200">
+            <div className="flex items-center justify-between">
+              <span>Safaricom Daraja</span>
+              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-400">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                Operational
+              </span>
+            </div>
+            <div className="flex items-center justify-between">
+              <span>Visa / Mastercard</span>
+              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-400">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                Operational
+              </span>
             </div>
           </div>
         </div>
-      </header>
+      </aside>
 
-      <main className="mx-auto max-w-7xl px-5 py-6">
-        {banner && (
-          <div
-            role="status"
-            className={`mb-5 flex items-center justify-between rounded-xl border px-4 py-3 text-sm font-medium shadow-sm ${
-              banner.isError
-                ? 'border-red-200 bg-red-50 text-red-800'
-                : 'border-sky-200 bg-sky-50 text-sky-900'
-            }`}
-          >
-            <span>{banner.text}</span>
-            <button
-              type="button"
-              onClick={() => setBanner(null)}
-              className="ml-4 text-xs font-bold opacity-60 hover:opacity-100"
-            >
-              ✕
-            </button>
-          </div>
-        )}
-
-        {/* KPI Cards */}
-        <section className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4" aria-label="Platform metrics">
-          {[
-            { label: t.statMerchants, value: merchants.length, accent: 'from-navy-900 to-sky-500' },
-            { label: t.statVolume, value: completedVolume.toLocaleString(), accent: 'from-emerald-600 to-teal-400' },
-            { label: t.statPendingKyc, value: pendingKycCount, accent: 'from-amber-500 to-orange-400' },
-            { label: t.statSettlements, value: settlements.length, accent: 'from-indigo-600 to-sky-400' },
-          ].map((stat) => (
-            <div
-              key={stat.label}
-              className="relative overflow-hidden rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
-            >
-              <div className={`absolute inset-x-0 top-0 h-1 bg-gradient-to-r ${stat.accent}`} />
-              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">{stat.label}</div>
-              <div className="mt-1.5 text-2xl font-extrabold tabular-nums text-navy-950">{stat.value}</div>
-            </div>
-          ))}
-        </section>
-
-        {/* Navigation Tabs */}
-        <nav className="mb-6 flex flex-wrap gap-2 rounded-xl border border-slate-200 bg-white p-1.5 shadow-sm">
-          {(
-            [
-              ['onboarding', t.tabOnboarding],
-              ['checkout', t.tabCheckout],
-              ['ledger', t.tabLedger],
-              ['audit', t.tabAudit],
-            ] as [Tab, string][]
-          ).map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              onClick={() => setTab(key)}
-              className={`rounded-lg px-4 py-2 text-sm font-semibold transition ${
-                tab === key
-                  ? 'bg-navy-900 text-white shadow-sm'
-                  : 'text-slate-600 hover:bg-slate-100 hover:text-navy-900'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </nav>
-
-        {/* TAB 1: ONBOARDING & KYC */}
-        {tab === 'onboarding' && (
-          <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
-            {/* Left: 3-Step Merchant Registration Wizard */}
-            <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-5">
-              <div className="mb-4 flex items-start justify-between gap-2">
-                <div>
-                  <h2 className="text-base font-bold text-navy-950">{t.registerTitle}</h2>
-                  <p className="mt-0.5 text-xs text-slate-500">{t.registerSubtitle}</p>
+      {/* Main Content Shell */}
+      <div className="flex-1">
+        {/* Top Utility Header */}
+        <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur">
+          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
+            <div className="flex items-center gap-3">
+              <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-gradient-to-br from-mpesa-500 to-navy-900 text-xs font-extrabold text-white lg:hidden">
+                AP
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <h1 className="text-base font-bold text-navy-950 sm:text-lg">
+                    {navItems.find((n) => n.key === tab)?.label}
+                  </h1>
+                  <span className="rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-800">
+                    Sandbox
+                  </span>
                 </div>
+                <p className="hidden text-xs text-slate-500 sm:block">{t.subtitle}</p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setHideBalances(!hideBalances)}
+                className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                title="Toggle balance privacy"
+              >
+                {hideBalances ? 'Show KES' : 'Hide KES'}
+              </button>
+
+              <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5">
                 <button
                   type="button"
-                  onClick={fillSampleMerchant}
-                  className="shrink-0 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-navy-900 hover:bg-slate-100"
+                  onClick={() => setRole('MERCHANT')}
+                  className={`rounded-md px-2.5 py-1 text-xs font-semibold transition ${
+                    role === 'MERCHANT' ? 'bg-white text-navy-950 shadow-sm' : 'text-slate-600'
+                  }`}
                 >
-                  {t.fillSample}
+                  {t.roleMerchant}
                 </button>
-              </div>
-
-              {/* 3-Step Stepper */}
-              <div className="mb-5 grid grid-cols-3 gap-2">
-                {(
-                  [
-                    [1, t.step1],
-                    [2, t.step2],
-                    [3, t.step3],
-                  ] as [OnboardingStep, string][]
-                ).map(([sNum, sLabel]) => {
-                  const isActive = step === sNum;
-                  const isDone = step > sNum;
-                  return (
-                    <button
-                      key={sNum}
-                      type="button"
-                      onClick={() => setStep(sNum)}
-                      className={`flex items-center gap-2 rounded-lg border px-2.5 py-2 text-left text-xs font-semibold transition ${
-                        isActive
-                          ? 'border-navy-900 bg-sky-50 text-navy-900'
-                          : isDone
-                          ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-                          : 'border-slate-200 bg-slate-50 text-slate-500 hover:bg-slate-100'
-                      }`}
-                    >
-                      <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-current bg-white text-[11px] font-bold">
-                        {isDone ? '✓' : sNum}
-                      </span>
-                      <span className="truncate">{sLabel}</span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              <form onSubmit={handleRegisterMerchant}>
-                {step === 1 && (
-                  <div className="space-y-3.5">
-                    <div>
-                      <label className="mb-1.5 block text-xs font-semibold text-slate-700">{t.merchantType}</label>
-                      <div className="grid grid-cols-2 gap-2.5">
-                        <button
-                          type="button"
-                          onClick={() => setMerchantType('PRIVATE')}
-                          className={`rounded-xl border p-3 text-left transition ${
-                            merchantType === 'PRIVATE'
-                              ? 'border-navy-900 bg-sky-50/70 ring-2 ring-navy-900/15'
-                              : 'border-slate-200 hover:border-slate-300'
-                          }`}
-                        >
-                          <div className="text-xs font-bold text-navy-950">Private Sector</div>
-                          <div className="mt-0.5 text-[11px] text-slate-500">SMEs, Retail & Enterprises</div>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setMerchantType('GOVERNMENT')}
-                          className={`rounded-xl border p-3 text-left transition ${
-                            merchantType === 'GOVERNMENT'
-                              ? 'border-navy-900 bg-sky-50/70 ring-2 ring-navy-900/15'
-                              : 'border-slate-200 hover:border-slate-300'
-                          }`}
-                        >
-                          <div className="text-xs font-bold text-navy-950">Government</div>
-                          <div className="mt-0.5 text-[11px] text-slate-500">Ministries, Counties & Parastatals</div>
-                        </button>
-                      </div>
-                    </div>
-
-                    <div>
-                      <label htmlFor="bname" className="mb-1 block text-xs font-semibold text-slate-700">
-                        {t.businessName}
-                      </label>
-                      <input
-                        id="bname"
-                        required
-                        className={inputClass}
-                        value={businessName}
-                        onChange={(e) => setBusinessName(e.target.value)}
-                        placeholder="e.g. Rift Valley Traders Ltd"
-                      />
-                    </div>
-
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                      <div>
-                        <label htmlFor="regno" className="mb-1 block text-xs font-semibold text-slate-700">
-                          {t.regNumber}
-                        </label>
-                        <input
-                          id="regno"
-                          required
-                          className={inputClass}
-                          value={registrationNumber}
-                          onChange={(e) => setRegistrationNumber(e.target.value)}
-                          placeholder="PVT-902311"
-                        />
-                      </div>
-                      <div>
-                        <label htmlFor="kra" className="mb-1 block text-xs font-semibold text-slate-700">
-                          {t.kraPin}
-                        </label>
-                        <input
-                          id="kra"
-                          required
-                          className={inputClass}
-                          value={kraPin}
-                          onChange={(e) => setKraPin(e.target.value)}
-                          placeholder="P051234567X"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="flex justify-end pt-2">
-                      <button
-                        type="button"
-                        onClick={() => setStep(2)}
-                        className="rounded-lg bg-navy-900 px-4 py-2 text-sm font-semibold text-white hover:bg-navy-950"
-                      >
-                        Next: {t.step2} →
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                {step === 2 && (
-                  <div className="space-y-3.5">
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                      <div>
-                        <label htmlFor="email" className="mb-1 block text-xs font-semibold text-slate-700">
-                          {t.email}
-                        </label>
-                        <input
-                          id="email"
-                          type="email"
-                          className={inputClass}
-                          value={contactEmail}
-                          onChange={(e) => setContactEmail(e.target.value)}
-                          placeholder="finance@company.co.ke"
-                        />
-                      </div>
-                      <div>
-                        <label htmlFor="phone" className="mb-1 block text-xs font-semibold text-slate-700">
-                          {t.phone}
-                        </label>
-                        <input
-                          id="phone"
-                          className={inputClass}
-                          value={contactPhone}
-                          onChange={(e) => setContactPhone(e.target.value)}
-                          placeholder="+2547..."
-                        />
-                      </div>
-                    </div>
-
-                    <div>
-                      <label htmlFor="acc" className="mb-1 block text-xs font-semibold text-slate-700">
-                        {t.settlementAcc}
-                      </label>
-                      <input
-                        id="acc"
-                        className={inputClass}
-                        value={settlementAccount}
-                        onChange={(e) => setSettlementAccount(e.target.value)}
-                        placeholder="e.g. KCB-110928374 or CBK-0100..."
-                      />
-                    </div>
-
-                    <div className="flex items-center justify-between pt-2">
-                      <button
-                        type="button"
-                        onClick={() => setStep(1)}
-                        className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
-                      >
-                        ← Back
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setStep(3)}
-                        className="rounded-lg bg-navy-900 px-4 py-2 text-sm font-semibold text-white hover:bg-navy-950"
-                      >
-                        Next: {t.step3} →
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                {step === 3 && (
-                  <div className="space-y-3.5">
-                    <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-3.5">
-                      <div className="mb-2 flex items-center justify-between gap-2">
-                        <label htmlFor="kyc-file" className="block text-xs font-semibold text-slate-700">
-                          {t.kycDoc}
-                        </label>
-                        <label
-                          htmlFor="kyc-file"
-                          className="cursor-pointer rounded-lg border border-navy-900/20 bg-white px-2.5 py-1 text-xs font-semibold text-navy-900 shadow-sm hover:bg-sky-50"
-                        >
-                          Browse Files...
-                        </label>
-                        <input
-                          id="kyc-file"
-                          type="file"
-                          multiple
-                          accept=".pdf,.png,.jpg,.jpeg"
-                          onChange={handleKycFileSelect}
-                          className="sr-only"
-                        />
-                      </div>
-                      <div className="flex gap-2">
-                        <input
-                          id="kyc"
-                          className={inputClass}
-                          value={customDoc}
-                          onChange={(e) => setCustomDoc(e.target.value)}
-                          placeholder="Or type filename e.g. Business_Permit_2026.pdf"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => addKycDoc(customDoc)}
-                          className="shrink-0 rounded-lg bg-slate-800 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-900"
-                        >
-                          Add
-                        </button>
-                      </div>
-
-                      <div className="mt-2.5 flex flex-wrap gap-1.5">
-                        {PRESET_KYC_DOCS.map((preset) => (
-                          <button
-                            key={preset}
-                            type="button"
-                            onClick={() => addKycDoc(preset)}
-                            className="rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-600 hover:border-navy-900 hover:text-navy-900"
-                          >
-                            + {preset}
-                          </button>
-                        ))}
-                      </div>
-
-                      <div className="mt-3 flex flex-wrap gap-1.5">
-                        {kycDocs.map((doc) => (
-                          <span
-                            key={doc}
-                            className="inline-flex items-center gap-1.5 rounded-md bg-navy-900/10 px-2.5 py-1 text-xs font-semibold text-navy-900"
-                          >
-                            {doc}
-                            <button
-                              type="button"
-                              onClick={() => removeKycDoc(doc)}
-                              className="text-navy-900/60 hover:text-red-700"
-                              aria-label={`Remove ${doc}`}
-                            >
-                              ✕
-                            </button>
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-
-                    <label className="flex items-start gap-2.5 rounded-xl border border-sky-200 bg-sky-50 p-3 text-xs text-sky-950">
-                      <input
-                        type="checkbox"
-                        className="mt-0.5 rounded border-sky-400"
-                        checked={consentAccepted}
-                        onChange={(e) => setConsentAccepted(e.target.checked)}
-                      />
-                      <span>{t.consentLabel}</span>
-                    </label>
-
-                    <div className="flex items-center justify-between pt-1">
-                      <button
-                        type="button"
-                        onClick={() => setStep(2)}
-                        className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
-                      >
-                        ← Back
-                      </button>
-                      <button
-                        type="submit"
-                        className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-emerald-800"
-                      >
-                        {t.submitOnboarding}
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </form>
-            </section>
-
-            {/* Right: Merchant Directory & KYC Review */}
-            <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-7">
-              <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
-                <div>
-                  <h2 className="text-base font-bold text-navy-950">{t.merchantListTitle}</h2>
-                  <p className="mt-0.5 text-xs text-slate-500">{t.merchantListSubtitle}</p>
-                </div>
-                <input
-                  type="search"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search name, ID, KRA PIN..."
-                  className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs focus:border-navy-900 focus:outline-none sm:w-52"
-                />
-              </div>
-
-              <div className="mb-4 flex flex-wrap gap-1.5">
-                {(['ALL', 'PENDING', 'APPROVED', 'REJECTED'] as KycFilter[]).map((f) => (
-                  <button
-                    key={f}
-                    type="button"
-                    onClick={() => setKycFilter(f)}
-                    className={`rounded-full border px-3 py-1 text-xs font-semibold transition ${
-                      kycFilter === f
-                        ? 'border-navy-900 bg-navy-900 text-white'
-                        : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
-                    }`}
-                  >
-                    {f}
-                  </button>
-                ))}
-              </div>
-
-              <div className="overflow-x-auto rounded-xl border border-slate-200">
-                <table className="w-full border-collapse text-left text-sm">
-                  <thead className="bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                    <tr>
-                      <th className="px-3.5 py-2.5">Merchant</th>
-                      <th className="px-3.5 py-2.5">Category</th>
-                      <th className="px-3.5 py-2.5">KYC Docs</th>
-                      <th className="px-3.5 py-2.5">Status</th>
-                      {role === 'COMPLIANCE_ADMIN' && <th className="px-3.5 py-2.5">Review</th>}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-200">
-                    {filteredMerchants.map((m) => (
-                      <tr key={m.id} className="hover:bg-slate-50/70">
-                        <td className="px-3.5 py-3">
-                          <div className="font-semibold text-slate-900">{m.businessName}</div>
-                          <div className="text-xs text-slate-500">
-                            {m.id} · {m.kraPin}
-                          </div>
-                        </td>
-                        <td className="px-3.5 py-3">
-                          <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
-                            {m.merchantType}
-                          </span>
-                        </td>
-                        <td className="px-3.5 py-3">
-                          <div className="flex max-w-[200px] flex-wrap gap-1">
-                            {m.kycDocuments.map((doc) => (
-                              <span
-                                key={doc}
-                                className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-700"
-                              >
-                                {doc}
-                              </span>
-                            ))}
-                          </div>
-                        </td>
-                        <td className="px-3.5 py-3">
-                          <StatusBadge status={m.kycStatus} />
-                        </td>
-                        {role === 'COMPLIANCE_ADMIN' && (
-                          <td className="px-3.5 py-3">
-                            <div className="flex flex-wrap gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => handleKycDecision(m.id, 'APPROVED')}
-                                className="rounded-md bg-emerald-700 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-800"
-                              >
-                                Approve
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleKycDecision(m.id, 'REJECTED')}
-                                className="rounded-md bg-red-700 px-2.5 py-1 text-xs font-semibold text-white hover:bg-red-800"
-                              >
-                                Reject
-                              </button>
-                            </div>
-                          </td>
-                        )}
-                      </tr>
-                    ))}
-                    {filteredMerchants.length === 0 && (
-                      <tr>
-                        <td colSpan={5} className="px-4 py-8 text-center text-xs text-slate-500">
-                          No merchants match the current filter.
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </section>
-          </div>
-        )}
-
-        {/* TAB 2: CHECKOUT */}
-        {tab === 'checkout' && (
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-            <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-              <h2 className="mb-4 text-base font-bold text-navy-950">{t.checkoutTitle}</h2>
-              <form onSubmit={handleInitiatePayment} className="space-y-3.5">
-                <div>
-                  <label htmlFor="sel-mrc" className="mb-1 block text-xs font-semibold text-slate-700">
-                    {t.selectMerchant}
-                  </label>
-                  <select
-                    id="sel-mrc"
-                    className={inputClass}
-                    value={selectedMerchantId}
-                    onChange={(e) => setSelectedMerchantId(e.target.value)}
-                  >
-                    {approvedMerchants.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.businessName} ({m.merchantType})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label htmlFor="chan" className="mb-1 block text-xs font-semibold text-slate-700">
-                    {t.channel}
-                  </label>
-                  <select
-                    id="chan"
-                    className={inputClass}
-                    value={channel}
-                    onChange={(e) => setChannel(e.target.value as PaymentChannel)}
-                  >
-                    <option value="MPESA_STK">M-Pesa Daraja STK Push</option>
-                    <option value="MPESA_C2B">M-Pesa C2B Paybill</option>
-                    <option value="VISA">Visa Card</option>
-                    <option value="MASTERCARD">Mastercard</option>
-                  </select>
-                </div>
-                <div>
-                  <label htmlFor="amt" className="mb-1 block text-xs font-semibold text-slate-700">
-                    {t.amount}
-                  </label>
-                  <input
-                    id="amt"
-                    type="number"
-                    min="1"
-                    required
-                    className={inputClass}
-                    value={amountKes}
-                    onChange={(e) => setAmountKes(e.target.value)}
-                  />
-                </div>
-                <div>
-                  <label htmlFor="cust" className="mb-1 block text-xs font-semibold text-slate-700">
-                    {t.customerRef}
-                  </label>
-                  <input
-                    id="cust"
-                    required
-                    className={inputClass}
-                    value={customerPhoneOrCard}
-                    onChange={(e) => setCustomerPhoneOrCard(e.target.value)}
-                  />
-                </div>
                 <button
-                  type="submit"
-                  className="rounded-lg bg-navy-900 px-4 py-2 text-sm font-semibold text-white hover:bg-navy-950"
+                  type="button"
+                  onClick={() => setRole('COMPLIANCE_ADMIN')}
+                  className={`rounded-md px-2.5 py-1 text-xs font-semibold transition ${
+                    role === 'COMPLIANCE_ADMIN' ? 'bg-white text-navy-950 shadow-sm' : 'text-slate-600'
+                  }`}
                 >
-                  {t.initiateBtn}
+                  {t.roleAdmin}
                 </button>
-              </form>
-            </section>
-
-            <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-              <h2 className="mb-4 text-base font-bold text-navy-950">{t.webhookTitle}</h2>
-              {activeTxn ? (
-                <div className="space-y-2 text-sm">
-                  <p>
-                    <strong className="text-slate-600">Transaction:</strong> {activeTxn.id} ({activeTxn.reference})
-                  </p>
-                  <p>
-                    <strong className="text-slate-600">Merchant:</strong> {activeTxn.merchantName}
-                  </p>
-                  <p>
-                    <strong className="text-slate-600">Channel & Amount:</strong> {activeTxn.channel} — KES{' '}
-                    {activeTxn.amountKes.toLocaleString()}
-                  </p>
-                  <p className="flex items-center gap-2">
-                    <strong className="text-slate-600">Status:</strong> <StatusBadge status={activeTxn.status} />
-                  </p>
-                  <p>
-                    <strong className="text-slate-600">Provider Ref:</strong> {activeTxn.providerRef}
-                  </p>
-                  <div className="flex flex-wrap gap-2 pt-3">
-                    <button
-                      type="button"
-                      onClick={() => handleWebhook(activeTxn.id, 'COMPLETED')}
-                      className="rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800"
-                    >
-                      Simulate Success Callback
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleWebhook(activeTxn.id, 'FAILED')}
-                      className="rounded-lg bg-red-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-800"
-                    >
-                      Simulate Failed
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleWebhook(activeTxn.id, 'REVERSED')}
-                      className="rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-700"
-                    >
-                      Simulate Reversal
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <p className="text-sm text-slate-500">
-                  Initiate a payment on the left to test Daraja / Card webhook callbacks and idempotency.
-                </p>
-              )}
-            </section>
-          </div>
-        )}
-
-        {/* TAB 3: TRANSACTIONS & SETTLEMENTS */}
-        {tab === 'ledger' && (
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-            <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-              <h2 className="mb-4 text-base font-bold text-navy-950">{t.txnLedgerTitle}</h2>
-              <div className="overflow-x-auto rounded-xl border border-slate-200">
-                <table className="w-full border-collapse text-left text-sm">
-                  <thead className="bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                    <tr>
-                      <th className="px-3 py-2.5">ID / Ref</th>
-                      <th className="px-3 py-2.5">Merchant</th>
-                      <th className="px-3 py-2.5">Channel</th>
-                      <th className="px-3 py-2.5">KES</th>
-                      <th className="px-3 py-2.5">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-200">
-                    {transactions.map((tx) => (
-                      <tr key={tx.id}>
-                        <td className="px-3 py-2.5">
-                          <div className="font-semibold">{tx.id}</div>
-                          <div className="text-xs text-slate-500">{tx.providerRef}</div>
-                        </td>
-                        <td className="px-3 py-2.5">{tx.merchantName}</td>
-                        <td className="px-3 py-2.5">{tx.channel}</td>
-                        <td className="px-3 py-2.5 font-semibold">{tx.amountKes.toLocaleString()}</td>
-                        <td className="px-3 py-2.5">
-                          <StatusBadge status={tx.status} />
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
               </div>
-            </section>
 
-            <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-              <h2 className="mb-4 text-base font-bold text-navy-950">{t.settlementTitle}</h2>
-              <div className="overflow-x-auto rounded-xl border border-slate-200">
-                <table className="w-full border-collapse text-left text-sm">
-                  <thead className="bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                    <tr>
-                      <th className="px-3 py-2.5">Batch</th>
-                      <th className="px-3 py-2.5">Merchant</th>
-                      <th className="px-3 py-2.5">Gross</th>
-                      <th className="px-3 py-2.5">Fee (1.5%)</th>
-                      <th className="px-3 py-2.5">Net</th>
-                      <th className="px-3 py-2.5">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-200">
-                    {settlements.map((s) => (
-                      <tr key={s.id}>
-                        <td className="px-3 py-2.5">{s.id}</td>
-                        <td className="px-3 py-2.5">{s.merchantName}</td>
-                        <td className="px-3 py-2.5">{s.grossKes.toLocaleString()}</td>
-                        <td className="px-3 py-2.5">{s.feeKes.toLocaleString()}</td>
-                        <td className="px-3 py-2.5 font-bold">{s.netKes.toLocaleString()}</td>
-                        <td className="px-3 py-2.5">
-                          <StatusBadge status={s.status} />
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+              <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5">
+                <button
+                  type="button"
+                  onClick={() => setLang('en')}
+                  className={`rounded-md px-2 py-1 text-xs font-semibold transition ${
+                    lang === 'en' ? 'bg-white text-navy-950 shadow-sm' : 'text-slate-600'
+                  }`}
+                >
+                  EN
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLang('sw')}
+                  className={`rounded-md px-2 py-1 text-xs font-semibold transition ${
+                    lang === 'sw' ? 'bg-white text-navy-950 shadow-sm' : 'text-slate-600'
+                  }`}
+                >
+                  SW
+                </button>
               </div>
-            </section>
+            </div>
           </div>
-        )}
+        </header>
 
-        {/* TAB 4: AUDIT */}
-        {tab === 'audit' && (
-          <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-            <h2 className="mb-4 text-base font-bold text-navy-950">{t.auditTitle}</h2>
-            <div className="overflow-x-auto rounded-xl border border-slate-200">
-              <table className="w-full border-collapse text-left text-sm">
-                <thead className="bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                  <tr>
-                    <th className="px-3.5 py-2.5">Timestamp</th>
-                    <th className="px-3.5 py-2.5">Actor</th>
-                    <th className="px-3.5 py-2.5">Action</th>
-                    <th className="px-3.5 py-2.5">Entity</th>
-                    <th className="px-3.5 py-2.5">Details</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200">
-                  {auditLogs.map((a) => (
-                    <tr key={a.id}>
-                      <td className="px-3.5 py-2.5 text-xs text-slate-500">
-                        {new Date(a.timestamp).toLocaleString()}
-                      </td>
-                      <td className="px-3.5 py-2.5 font-medium">{a.actor}</td>
-                      <td className="px-3.5 py-2.5">
-                        <StatusBadge status={a.action} />
-                      </td>
-                      <td className="px-3.5 py-2.5 font-mono text-xs">{a.entity}</td>
-                      <td className="px-3.5 py-2.5 text-slate-700">{a.details}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+        <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
+          {banner && (
+            <div
+              role="status"
+              className={`mb-5 flex items-center justify-between rounded-xl border px-4 py-3 text-sm font-medium shadow-sm ${
+                banner.isError
+                  ? 'border-red-200 bg-red-50 text-red-800'
+                  : 'border-emerald-200 bg-emerald-50 text-emerald-900'
+              }`}
+            >
+              <span>{banner.text}</span>
+              <button
+                type="button"
+                onClick={() => setBanner(null)}
+                className="ml-4 text-xs font-bold opacity-60 hover:opacity-100"
+              >
+                ✕
+              </button>
+            </div>
+          )}
+
+          {/* Verdict Row (Top KPI Cards) */}
+          <section className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Platform metrics">
+            <div className="relative overflow-hidden rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+              <div className="absolute inset-x-0 top-0 h-1 bg-mpesa-500" />
+              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">{t.statVolume}</div>
+              <div className="mt-1.5 text-2xl font-extrabold tabular-nums text-navy-950">
+                {hideBalances ? 'KES ••••••' : `KES ${completedVolume.toLocaleString()}`}
+              </div>
+              <div className="mt-2 flex items-center gap-2 text-[11px] text-slate-500">
+                <span className="font-semibold text-mpesa-600">{mpesaShare}% M-Pesa</span>
+                <span>·</span>
+                <span>{100 - mpesaShare}% Card</span>
+              </div>
+            </div>
+
+            <div className="relative overflow-hidden rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+              <div className="absolute inset-x-0 top-0 h-1 bg-navy-900" />
+              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">{t.statMerchants}</div>
+              <div className="mt-1.5 text-2xl font-extrabold tabular-nums text-navy-950">{merchants.length}</div>
+              <div className="mt-2 text-[11px] text-slate-500">
+                {approvedMerchants.length} approved & active
+              </div>
+            </div>
+
+            <div className="relative overflow-hidden rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+              <div className="absolute inset-x-0 top-0 h-1 bg-amber-500" />
+              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">{t.statPendingKyc}</div>
+              <div className="mt-1.5 text-2xl font-extrabold tabular-nums text-navy-950">{pendingKycCount}</div>
+              <div className="mt-2 text-[11px] text-slate-500">Awaiting compliance review</div>
+            </div>
+
+            <div className="relative overflow-hidden rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+              <div className="absolute inset-x-0 top-0 h-1 bg-sky-500" />
+              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">{t.statSettlements}</div>
+              <div className="mt-1.5 text-2xl font-extrabold tabular-nums text-navy-950">{settlements.length}</div>
+              <div className="mt-2 text-[11px] text-slate-500">CBK / Commercial Bank rails</div>
             </div>
           </section>
-        )}
-      </main>
+
+          {/* TAB 1: ONBOARDING & KYC */}
+          {tab === 'onboarding' && (
+            <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
+              <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-5">
+                <div className="mb-4 flex items-start justify-between gap-2">
+                  <div>
+                    <h2 className="text-base font-bold text-navy-950">{t.registerTitle}</h2>
+                    <p className="mt-0.5 text-xs text-slate-500">{t.registerSubtitle}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={fillSampleMerchant}
+                    className="shrink-0 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-navy-900 hover:bg-slate-100"
+                  >
+                    {t.fillSample}
+                  </button>
+                </div>
+
+                {/* 3-Step Stepper */}
+                <div className="mb-5 grid grid-cols-3 gap-2">
+                  {(
+                    [
+                      [1, t.step1],
+                      [2, t.step2],
+                      [3, t.step3],
+                    ] as [OnboardingStep, string][]
+                  ).map(([sNum, sLabel]) => {
+                    const isActive = step === sNum;
+                    const isDone = step > sNum;
+                    return (
+                      <button
+                        key={sNum}
+                        type="button"
+                        onClick={() => setStep(sNum)}
+                        className={`flex items-center gap-2 rounded-lg border px-2.5 py-2 text-left text-xs font-semibold transition ${
+                          isActive
+                            ? 'border-navy-900 bg-sky-50 text-navy-900'
+                            : isDone
+                            ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                            : 'border-slate-200 bg-slate-50 text-slate-500 hover:bg-slate-100'
+                        }`}
+                      >
+                        <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-current bg-white text-[11px] font-bold">
+                          {isDone ? '✓' : sNum}
+                        </span>
+                        <span className="truncate">{sLabel}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <form onSubmit={handleRegisterMerchant}>
+                  {step === 1 && (
+                    <div className="space-y-3.5">
+                      <div>
+                        <label className="mb-1.5 block text-xs font-semibold text-slate-700">{t.merchantType}</label>
+                        <div className="grid grid-cols-2 gap-2.5">
+                          <button
+                            type="button"
+                            onClick={() => setMerchantType('PRIVATE')}
+                            className={`rounded-xl border p-3 text-left transition ${
+                              merchantType === 'PRIVATE'
+                                ? 'border-navy-900 bg-sky-50/70 ring-2 ring-navy-900/15'
+                                : 'border-slate-200 hover:border-slate-300'
+                            }`}
+                          >
+                            <div className="text-xs font-bold text-navy-950">Private Sector</div>
+                            <div className="mt-0.5 text-[11px] text-slate-500">SMEs, Retail & Enterprises</div>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setMerchantType('GOVERNMENT')}
+                            className={`rounded-xl border p-3 text-left transition ${
+                              merchantType === 'GOVERNMENT'
+                                ? 'border-navy-900 bg-sky-50/70 ring-2 ring-navy-900/15'
+                                : 'border-slate-200 hover:border-slate-300'
+                            }`}
+                          >
+                            <div className="text-xs font-bold text-navy-950">Government</div>
+                            <div className="mt-0.5 text-[11px] text-slate-500">Ministries, Counties & Parastatals</div>
+                          </button>
+                        </div>
+                      </div>
+
+                      <div>
+                        <label htmlFor="bname" className="mb-1 block text-xs font-semibold text-slate-700">
+                          {t.businessName}
+                        </label>
+                        <input
+                          id="bname"
+                          required
+                          className={inputClass}
+                          value={businessName}
+                          onChange={(e) => setBusinessName(e.target.value)}
+                          placeholder="e.g. Rift Valley Traders Ltd"
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <div>
+                          <label htmlFor="regno" className="mb-1 block text-xs font-semibold text-slate-700">
+                            {t.regNumber}
+                          </label>
+                          <input
+                            id="regno"
+                            required
+                            className={inputClass}
+                            value={registrationNumber}
+                            onChange={(e) => setRegistrationNumber(e.target.value)}
+                            placeholder="PVT-902311"
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor="kra" className="mb-1 block text-xs font-semibold text-slate-700">
+                            {t.kraPin}
+                          </label>
+                          <input
+                            id="kra"
+                            required
+                            className={inputClass}
+                            value={kraPin}
+                            onChange={(e) => setKraPin(e.target.value)}
+                            placeholder="P051234567X"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="flex justify-end pt-2">
+                        <button
+                          type="button"
+                          onClick={() => setStep(2)}
+                          className="rounded-lg bg-navy-900 px-4 py-2 text-sm font-semibold text-white hover:bg-navy-950"
+                        >
+                          Next: {t.step2} →
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {step === 2 && (
+                    <div className="space-y-3.5">
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <div>
+                          <label htmlFor="email" className="mb-1 block text-xs font-semibold text-slate-700">
+                            {t.email}
+                          </label>
+                          <input
+                            id="email"
+                            type="email"
+                            className={inputClass}
+                            value={contactEmail}
+                            onChange={(e) => setContactEmail(e.target.value)}
+                            placeholder="finance@company.co.ke"
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor="phone" className="mb-1 block text-xs font-semibold text-slate-700">
+                            {t.phone}
+                          </label>
+                          <input
+                            id="phone"
+                            className={inputClass}
+                            value={contactPhone}
+                            onChange={(e) => setContactPhone(e.target.value)}
+                            placeholder="+2547..."
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label htmlFor="acc" className="mb-1 block text-xs font-semibold text-slate-700">
+                          {t.settlementAcc}
+                        </label>
+                        <input
+                          id="acc"
+                          className={inputClass}
+                          value={settlementAccount}
+                          onChange={(e) => setSettlementAccount(e.target.value)}
+                          placeholder="e.g. KCB-110928374 or CBK-0100..."
+                        />
+                      </div>
+
+                      <div className="flex items-center justify-between pt-2">
+                        <button
+                          type="button"
+                          onClick={() => setStep(1)}
+                          className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                        >
+                          ← Back
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setStep(3)}
+                          className="rounded-lg bg-navy-900 px-4 py-2 text-sm font-semibold text-white hover:bg-navy-950"
+                        >
+                          Next: {t.step3} →
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {step === 3 && (
+                    <div className="space-y-3.5">
+                      <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-3.5">
+                        <div className="mb-2 flex items-center justify-between gap-2">
+                          <label htmlFor="kyc-file" className="block text-xs font-semibold text-slate-700">
+                            {t.kycDoc}
+                          </label>
+                          <label
+                            htmlFor="kyc-file"
+                            className="cursor-pointer rounded-lg border border-navy-900/20 bg-white px-2.5 py-1 text-xs font-semibold text-navy-900 shadow-sm hover:bg-sky-50"
+                          >
+                            Browse Files...
+                          </label>
+                          <input
+                            id="kyc-file"
+                            type="file"
+                            multiple
+                            accept=".pdf,.png,.jpg,.jpeg"
+                            onChange={handleKycFileSelect}
+                            className="sr-only"
+                          />
+                        </div>
+                        <div className="flex gap-2">
+                          <input
+                            id="kyc"
+                            className={inputClass}
+                            value={customDoc}
+                            onChange={(e) => setCustomDoc(e.target.value)}
+                            placeholder="Or type filename e.g. Business_Permit_2026.pdf"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => addKycDoc(customDoc)}
+                            className="shrink-0 rounded-lg bg-slate-800 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-900"
+                          >
+                            Add
+                          </button>
+                        </div>
+
+                        <div className="mt-2.5 flex flex-wrap gap-1.5">
+                          {PRESET_KYC_DOCS.map((preset) => (
+                            <button
+                              key={preset}
+                              type="button"
+                              onClick={() => addKycDoc(preset)}
+                              className="rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-600 hover:border-navy-900 hover:text-navy-900"
+                            >
+                              + {preset}
+                            </button>
+                          ))}
+                        </div>
+
+                        <div className="mt-3 flex flex-wrap gap-1.5">
+                          {kycDocs.map((doc) => (
+                            <span
+                              key={doc}
+                              className="inline-flex items-center gap-1.5 rounded-md bg-navy-900/10 px-2.5 py-1 text-xs font-semibold text-navy-900"
+                            >
+                              {doc}
+                              <button
+                                type="button"
+                                onClick={() => removeKycDoc(doc)}
+                                className="text-navy-900/60 hover:text-red-700"
+                                aria-label={`Remove ${doc}`}
+                              >
+                                ✕
+                              </button>
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+
+                      <label className="flex items-start gap-2.5 rounded-xl border border-sky-200 bg-sky-50 p-3 text-xs text-sky-950">
+                        <input
+                          type="checkbox"
+                          className="mt-0.5 rounded border-sky-400"
+                          checked={consentAccepted}
+                          onChange={(e) => setConsentAccepted(e.target.checked)}
+                        />
+                        <span>{t.consentLabel}</span>
+                      </label>
+
+                      <div className="flex items-center justify-between pt-1">
+                        <button
+                          type="button"
+                          onClick={() => setStep(2)}
+                          className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                        >
+                          ← Back
+                        </button>
+                        <button
+                          type="submit"
+                          className="rounded-lg bg-mpesa-500 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-mpesa-600"
+                        >
+                          {t.submitOnboarding}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </form>
+              </section>
+
+              <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-7">
+                <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h2 className="text-base font-bold text-navy-950">{t.merchantListTitle}</h2>
+                    <p className="mt-0.5 text-xs text-slate-500">{t.merchantListSubtitle}</p>
+                  </div>
+                  <input
+                    type="search"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Search name, ID, KRA PIN..."
+                    className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs focus:border-navy-900 focus:outline-none sm:w-52"
+                  />
+                </div>
+
+                <div className="mb-4 flex flex-wrap gap-1.5">
+                  {(['ALL', 'PENDING', 'APPROVED', 'REJECTED'] as KycFilter[]).map((f) => (
+                    <button
+                      key={f}
+                      type="button"
+                      onClick={() => setKycFilter(f)}
+                      className={`rounded-full border px-3 py-1 text-xs font-semibold transition ${
+                        kycFilter === f
+                          ? 'border-navy-900 bg-navy-900 text-white'
+                          : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
+                      }`}
+                    >
+                      {f}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="overflow-x-auto rounded-xl border border-slate-200">
+                  <table className="w-full border-collapse text-left text-sm">
+                    <thead className="bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                      <tr>
+                        <th className="px-3.5 py-2.5">Merchant</th>
+                        <th className="px-3.5 py-2.5">Category</th>
+                        <th className="px-3.5 py-2.5">KYC Docs</th>
+                        <th className="px-3.5 py-2.5">Status</th>
+                        {role === 'COMPLIANCE_ADMIN' && <th className="px-3.5 py-2.5">Review</th>}
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200">
+                      {filteredMerchants.map((m) => (
+                        <tr key={m.id} className="hover:bg-slate-50/70">
+                          <td className="px-3.5 py-3">
+                            <div className="font-semibold text-slate-900">{m.businessName}</div>
+                            <div className="text-xs text-slate-500">
+                              {m.id} · {m.kraPin}
+                            </div>
+                          </td>
+                          <td className="px-3.5 py-3">
+                            <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
+                              {m.merchantType}
+                            </span>
+                          </td>
+                          <td className="px-3.5 py-3">
+                            <div className="flex max-w-[200px] flex-wrap gap-1">
+                              {m.kycDocuments.map((doc) => (
+                                <span
+                                  key={doc}
+                                  className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-700"
+                                >
+                                  {doc}
+                                </span>
+                              ))}
+                            </div>
+                          </td>
+                          <td className="px-3.5 py-3">
+                            <StatusBadge status={m.kycStatus} />
+                          </td>
+                          {role === 'COMPLIANCE_ADMIN' && (
+                            <td className="px-3.5 py-3">
+                              <div className="flex flex-wrap gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => handleKycDecision(m.id, 'APPROVED')}
+                                  className="rounded-md bg-mpesa-500 px-2.5 py-1 text-xs font-semibold text-white hover:bg-mpesa-600"
+                                >
+                                  Approve
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleKycDecision(m.id, 'REJECTED')}
+                                  className="rounded-md bg-red-700 px-2.5 py-1 text-xs font-semibold text-white hover:bg-red-800"
+                                >
+                                  Reject
+                                </button>
+                              </div>
+                            </td>
+                          )}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            </div>
+          )}
+
+          {/* TAB 2: M-PESA & CARD CHECKOUT (MERGED MOBILE + WEB) */}
+          {tab === 'checkout' && (
+            <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
+              <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-7">
+                <h2 className="mb-4 text-base font-bold text-navy-950">{t.checkoutTitle}</h2>
+                <form onSubmit={handleInitiatePayment} className="space-y-4">
+                  <div>
+                    <label htmlFor="sel-mrc" className="mb-1 block text-xs font-semibold text-slate-700">
+                      {t.selectMerchant}
+                    </label>
+                    <select
+                      id="sel-mrc"
+                      className={inputClass}
+                      value={selectedMerchantId}
+                      onChange={(e) => setSelectedMerchantId(e.target.value)}
+                    >
+                      {approvedMerchants.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.businessName} ({m.merchantType})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="mb-1.5 block text-xs font-semibold text-slate-700">{t.channel}</label>
+                    <div className="grid grid-cols-2 gap-2.5">
+                      {PAYMENT_RAILS.map((rail) => {
+                        const selected = channel === rail.id;
+                        const isMpesa = rail.badge === 'MPESA';
+                        return (
+                          <button
+                            key={rail.id}
+                            type="button"
+                            onClick={() => setChannel(rail.id)}
+                            className={`rounded-xl border p-3 text-left transition ${
+                              selected
+                                ? isMpesa
+                                  ? 'border-mpesa-500 bg-emerald-50/70 ring-2 ring-mpesa-500/20'
+                                  : 'border-navy-900 bg-sky-50/70 ring-2 ring-navy-900/15'
+                                : 'border-slate-200 hover:border-slate-300'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs font-bold text-slate-900">{rail.title}</span>
+                              <span
+                                className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                                  isMpesa ? 'bg-mpesa-500/15 text-mpesa-600' : 'bg-navy-900/10 text-navy-900'
+                                }`}
+                              >
+                                {rail.badge}
+                              </span>
+                            </div>
+                            <div className="mt-0.5 text-[11px] text-slate-500">{rail.subtitle}</div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                      <label htmlFor="amt" className="mb-1 block text-xs font-semibold text-slate-700">
+                        {t.amount}
+                      </label>
+                      <input
+                        id="amt"
+                        type="number"
+                        min="1"
+                        required
+                        className={inputClass}
+                        value={amountKes}
+                        onChange={(e) => setAmountKes(e.target.value)}
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="cust" className="mb-1 block text-xs font-semibold text-slate-700">
+                        {t.customerRef}
+                      </label>
+                      <input
+                        id="cust"
+                        required
+                        className={inputClass}
+                        value={customerPhoneOrCard}
+                        onChange={(e) => setCustomerPhoneOrCard(e.target.value)}
+                      />
+                    </div>
+                  </div>
+
+                  <button
+                    type="submit"
+                    className={`w-full rounded-xl px-4 py-2.5 text-sm font-bold text-white shadow-sm transition ${
+                      channel.startsWith('MPESA')
+                        ? 'bg-mpesa-500 hover:bg-mpesa-600'
+                        : 'bg-navy-900 hover:bg-navy-950'
+                    }`}
+                  >
+                    {t.initiateBtn}
+                  </button>
+                </form>
+              </section>
+
+              {/* Live Mobile STK Push / Receipt Preview */}
+              <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-5">
+                <h2 className="mb-4 text-base font-bold text-navy-950">{t.webhookTitle}</h2>
+                {activeTxn ? (
+                  <div className="space-y-4">
+                    <div className="mx-auto max-w-xs rounded-2xl border-4 border-slate-800 bg-slate-950 p-4 text-white shadow-xl">
+                      <div className="mb-3 flex items-center justify-between text-[10px] text-slate-400">
+                        <span>{activeTxn.channel.startsWith('MPESA') ? 'SAFARICOM M-PESA' : 'CARD 3DS2'}</span>
+                        <StatusBadge status={activeTxn.status} />
+                      </div>
+                      <div className="rounded-xl bg-white/10 p-3 text-xs">
+                        <div className="text-slate-300">{activeTxn.merchantName}</div>
+                        <div className="mt-1 text-xl font-extrabold tabular-nums">
+                          KES {activeTxn.amountKes.toLocaleString()}
+                        </div>
+                        <div className="mt-2 text-[11px] text-slate-300">
+                          {activeTxn.status === 'PENDING' &&
+                            `Prompt sent to ${activeTxn.customerPhoneOrCard}. Waiting for PIN...`}
+                          {activeTxn.status === 'COMPLETED' &&
+                            `Confirmed! Receipt: ${activeTxn.providerRef}`}
+                          {activeTxn.status === 'FAILED' && 'Transaction cancelled or timed out.'}
+                          {activeTxn.status === 'REVERSED' && 'Transaction reversed to customer.'}
+                        </div>
+                      </div>
+                      <div className="mt-3 flex justify-between text-[10px] text-slate-400">
+                        <span>{activeTxn.id}</span>
+                        <span>{activeTxn.reference}</span>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap justify-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleWebhook(activeTxn.id, 'COMPLETED')}
+                        className="rounded-lg bg-mpesa-500 px-3 py-1.5 text-xs font-semibold text-white hover:bg-mpesa-600"
+                      >
+                        Simulate Success
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleWebhook(activeTxn.id, 'FAILED')}
+                        className="rounded-lg bg-red-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-800"
+                      >
+                        Simulate Failed
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleWebhook(activeTxn.id, 'REVERSED')}
+                        className="rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-700"
+                      >
+                        Simulate Reversal
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-6 text-center text-xs text-slate-500">
+                    Initiate a payment on the left to preview the live M-Pesa STK Push screen and test idempotent webhook callbacks.
+                  </div>
+                )}
+              </section>
+            </div>
+          )}
+
+          {/* TAB 3: LEDGER & SETTLEMENTS */}
+          {tab === 'ledger' && (
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+              <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-base font-bold text-navy-950">{t.txnLedgerTitle}</h2>
+                  <div className="flex gap-1">
+                    {(['ALL', 'MPESA', 'CARD'] as RailFilter[]).map((rf) => (
+                      <button
+                        key={rf}
+                        type="button"
+                        onClick={() => setRailFilter(rf)}
+                        className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
+                          railFilter === rf
+                            ? 'border-navy-900 bg-navy-900 text-white'
+                            : 'border-slate-200 bg-slate-50 text-slate-600'
+                        }`}
+                      >
+                        {rf}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="overflow-x-auto rounded-xl border border-slate-200">
+                  <table className="w-full border-collapse text-left text-sm">
+                    <thead className="bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                      <tr>
+                        <th className="px-3 py-2.5">ID / Ref</th>
+                        <th className="px-3 py-2.5">Merchant</th>
+                        <th className="px-3 py-2.5">Rail</th>
+                        <th className="px-3 py-2.5">KES</th>
+                        <th className="px-3 py-2.5">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200">
+                      {filteredTransactions.map((tx) => (
+                        <tr key={tx.id} className="hover:bg-slate-50/70">
+                          <td className="px-3 py-2.5">
+                            <div className="font-semibold">{tx.id}</div>
+                            <div className="text-xs text-slate-500">{tx.providerRef}</div>
+                          </td>
+                          <td className="px-3 py-2.5">{tx.merchantName}</td>
+                          <td className="px-3 py-2.5">
+                            <RailBadge ch={tx.channel} />
+                          </td>
+                          <td className="px-3 py-2.5 font-semibold tabular-nums">
+                            {hideBalances ? '•••' : tx.amountKes.toLocaleString()}
+                          </td>
+                          <td className="px-3 py-2.5">
+                            <StatusBadge status={tx.status} />
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+
+              <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+                <div className="mb-4 flex items-center justify-between gap-2">
+                  <h2 className="text-base font-bold text-navy-950">{t.settlementTitle}</h2>
+                  <button
+                    type="button"
+                    onClick={exportSettlementsCsv}
+                    className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-navy-900 hover:bg-slate-50"
+                  >
+                    Export CSV
+                  </button>
+                </div>
+                <div className="overflow-x-auto rounded-xl border border-slate-200">
+                  <table className="w-full border-collapse text-left text-sm">
+                    <thead className="bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                      <tr>
+                        <th className="px-3 py-2.5">Batch</th>
+                        <th className="px-3 py-2.5">Merchant</th>
+                        <th className="px-3 py-2.5">Gross</th>
+                        <th className="px-3 py-2.5">Fee (1.5%)</th>
+                        <th className="px-3 py-2.5">Net</th>
+                        <th className="px-3 py-2.5">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200">
+                      {settlements.map((s) => (
+                        <tr key={s.id} className="hover:bg-slate-50/70">
+                          <td className="px-3 py-2.5">{s.id}</td>
+                          <td className="px-3 py-2.5">{s.merchantName}</td>
+                          <td className="px-3 py-2.5 tabular-nums">{s.grossKes.toLocaleString()}</td>
+                          <td className="px-3 py-2.5 tabular-nums">{s.feeKes.toLocaleString()}</td>
+                          <td className="px-3 py-2.5 font-bold tabular-nums">{s.netKes.toLocaleString()}</td>
+                          <td className="px-3 py-2.5">
+                            <StatusBadge status={s.status} />
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            </div>
+          )}
+
+          {/* TAB 4: AUDIT */}
+          {tab === 'audit' && (
+            <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+              <h2 className="mb-4 text-base font-bold text-navy-950">{t.auditTitle}</h2>
+              <div className="overflow-x-auto rounded-xl border border-slate-200">
+                <table className="w-full border-collapse text-left text-sm">
+                  <thead className="bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    <tr>
+                      <th className="px-3.5 py-2.5">Timestamp</th>
+                      <th className="px-3.5 py-2.5">Actor</th>
+                      <th className="px-3.5 py-2.5">Action</th>
+                      <th className="px-3.5 py-2.5">Entity</th>
+                      <th className="px-3.5 py-2.5">Details</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200">
+                    {auditLogs.map((a) => (
+                      <tr key={a.id} className="hover:bg-slate-50/70">
+                        <td className="px-3.5 py-2.5 text-xs text-slate-500">
+                          {new Date(a.timestamp).toLocaleString()}
+                        </td>
+                        <td className="px-3.5 py-2.5 font-medium">{a.actor}</td>
+                        <td className="px-3.5 py-2.5">
+                          <StatusBadge status={a.action} />
+                        </td>
+                        <td className="px-3.5 py-2.5 font-mono text-xs">{a.entity}</td>
+                        <td className="px-3.5 py-2.5 text-slate-700">{a.details}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
+        </main>
+      </div>
+
+      {/* Mobile Bottom App Navigation Bar */}
+      <nav
+        className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 border-t border-slate-200 bg-white/95 backdrop-blur lg:hidden"
+        aria-label="Mobile navigation"
+      >
+        {navItems.map((item) => (
+          <button
+            key={item.key}
+            type="button"
+            onClick={() => setTab(item.key)}
+            className={`flex flex-col items-center justify-center py-2.5 text-[11px] font-semibold transition ${
+              tab === item.key ? 'text-mpesa-600' : 'text-slate-500'
+            }`}
+          >
+            <span
+              className={`mb-0.5 rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                tab === item.key ? 'bg-mpesa-500/15 text-mpesa-600' : 'bg-slate-100 text-slate-500'
+              }`}
+            >
+              {item.icon}
+            </span>
+            <span className="truncate max-w-[80px]">{item.label}</span>
+          </button>
+        ))}
+      </nav>
     </div>
   );
 }
