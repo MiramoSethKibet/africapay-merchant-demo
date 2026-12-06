@@ -4,6 +4,15 @@ export type PaymentChannel = 'MPESA_STK' | 'MPESA_C2B' | 'VISA' | 'MASTERCARD';
 export type TransactionStatus = 'PENDING' | 'COMPLETED' | 'FAILED' | 'REVERSED';
 export type UserRole = 'MERCHANT' | 'COMPLIANCE_ADMIN';
 
+export interface UserAccount {
+  id: string;
+  email: string;
+  password: string;
+  name: string;
+  role: UserRole;
+  merchantId?: string;
+}
+
 export interface Merchant {
   id: string;
   businessName: string;

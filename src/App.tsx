@@ -31,9 +31,29 @@ const PAYMENT_RAILS: { id: PaymentChannel; title: string; subtitle: string; badg
   { id: 'MASTERCARD', title: 'Mastercard', subtitle: '3DS2 Card Gateway', badge: 'CARD' },
 ];
 
+interface AuthUser {
+  id: string;
+  email: string;
+  name: string;
+  role: UserRole;
+  merchantId?: string;
+}
+
+interface DemoAccount {
+  email: string;
+  password: string;
+  name: string;
+  role: UserRole;
+  merchantId?: string;
+}
+
 export default function App() {
   const [lang, setLang] = useState<Lang>('en');
-  const [role, setRole] = useState<UserRole>('COMPLIANCE_ADMIN');
+  const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
+  const [authView, setAuthView] = useState<'login' | 'register'>('login');
+  const [loginEmail, setLoginEmail] = useState('admin@africapay.co.ke');
+  const [loginPassword, setLoginPassword] = useState('Admin@2026');
+  const [demoAccounts, setDemoAccounts] = useState<DemoAccount[]>([]);
   const [tab, setTab] = useState<Tab>('onboarding');
   const [hideBalances, setHideBalances] = useState(false);
 
@@ -53,6 +73,7 @@ export default function App() {
   const [contactPhone, setContactPhone] = useState('');
   const [settlementAccount, setSettlementAccount] = useState('');
   const [onboardPaybill, setOnboardPaybill] = useState('');
+  const [onboardPassword, setOnboardPassword] = useState('Merchant@2026');
   const [preferredRails, setPreferredRails] = useState<PaymentChannel[]>([
     'MPESA_STK',
     'MPESA_C2B',
@@ -63,8 +84,9 @@ export default function App() {
   const [customDoc, setCustomDoc] = useState('');
   const [consentAccepted, setConsentAccepted] = useState(true);
 
-  // Active merchant account for Merchant View isolation
-  const [activeMerchantAccountId, setActiveMerchantAccountId] = useState('MRC-1001');
+  // Active merchant account derived strictly from logged-in user
+  const role: UserRole = currentUser?.role || 'MERCHANT';
+  const activeMerchantAccountId = currentUser?.merchantId || '';
 
   // Filters
   const [kycFilter, setKycFilter] = useState<KycFilter>('ALL');
@@ -103,21 +125,23 @@ export default function App() {
 
   async function refreshAll() {
     try {
-      const [mRes, tRes, sRes, aRes, dRes, kRes] = await Promise.all([
+      const [mRes, tRes, sRes, aRes, dRes, kRes, uRes] = await Promise.all([
         fetch('/api/merchants'),
         fetch('/api/transactions'),
         fetch('/api/settlements'),
         fetch('/api/audit-logs'),
         fetch('/api/daraja/status'),
         fetch('/api/kra/status'),
+        fetch('/api/auth/demo-accounts'),
       ]);
-      const [mData, tData, sData, aData, dData, kData] = await Promise.all([
+      const [mData, tData, sData, aData, dData, kData, uData] = await Promise.all([
         mRes.json(),
         tRes.json(),
         sRes.json(),
         aRes.json(),
         dRes.json(),
         kRes.json(),
+        uRes.json(),
       ]);
       setMerchants(mData);
       setTransactions(tData);
@@ -125,6 +149,7 @@ export default function App() {
       setAuditLogs(aData);
       setDarajaStatus({ configured: Boolean(dData?.configured), shortcode: dData?.shortcode || '174379' });
       setKraStatus({ configured: Boolean(kData?.configured), baseUrl: kData?.baseUrl || 'https://sbx.kra.go.ke' });
+      setDemoAccounts(Array.isArray(uData) ? uData : []);
       if (activeTxn) {
         const updated = tData.find((tx: Transaction) => tx.id === activeTxn.id);
         if (updated) setActiveTxn(updated);
@@ -178,6 +203,35 @@ export default function App() {
     e.target.value = '';
   }
 
+  async function handleLogin(e: React.FormEvent) {
+    e.preventDefault();
+    setBanner(null);
+    const res = await fetch('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: loginEmail, password: loginPassword }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      setBanner({ text: data.error || 'Login failed', isError: true });
+      return;
+    }
+    setCurrentUser(data.user);
+    setTab(data.user.role === 'COMPLIANCE_ADMIN' ? 'approvals' : 'onboarding');
+    if (data.user.merchantId) {
+      setSelectedMerchantId(data.user.merchantId);
+    }
+    setBanner({ text: `Signed in as ${data.user.name} (${data.user.role}).` });
+    await refreshAll();
+  }
+
+  function handleLogout() {
+    setCurrentUser(null);
+    setAuthView('login');
+    setActiveTxn(null);
+    setBanner(null);
+  }
+
   async function handleRegisterMerchant(e: React.FormEvent) {
     e.preventDefault();
     setBanner(null);
@@ -193,6 +247,7 @@ export default function App() {
         contactPhone,
         settlementAccount,
         paybillNumber: onboardPaybill || undefined,
+        password: onboardPassword,
         supportedRails: preferredRails,
         kycDocuments: kycDocs,
         consentAccepted,
@@ -204,9 +259,13 @@ export default function App() {
       return;
     }
     setBanner({
-      text: `Application submitted for ${data.businessName} (${data.id}). Both Merchant Approval & KYC are now PENDING.`,
+      text: `Account created for ${data.businessName} (${data.id}). Login: ${data.credentials?.email} / ${data.credentials?.password}. Status: PENDING.`,
     });
-    setActiveMerchantAccountId(data.id);
+    if (!currentUser && data.user) {
+      setCurrentUser(data.user);
+      setTab('onboarding');
+      setSelectedMerchantId(data.id);
+    }
     setBusinessName('');
     setRegistrationNumber('');
     setKraPin('');
@@ -506,6 +565,265 @@ export default function App() {
   const inputClass =
     'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-navy-900 focus:outline-none focus:ring-2 focus:ring-navy-900/15';
 
+  if (!currentUser) {
+    return (
+      <div className="min-h-screen bg-slate-100 px-4 py-10">
+        <div className="mx-auto max-w-5xl">
+          <div className="mb-8 flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-gradient-to-br from-mpesa-500 to-navy-900 text-sm font-extrabold text-white shadow-md">
+                AP
+              </div>
+              <div>
+                <h1 className="text-xl font-bold text-navy-950">AfricaPay Solutions</h1>
+                <p className="text-xs text-slate-500">Digital Payments, Merchant Onboarding & Compliance Portal</p>
+              </div>
+            </div>
+            <span className="rounded-full border border-amber-300 bg-amber-50 px-3 py-1 text-xs font-bold uppercase text-amber-800">
+              Sandbox Demo
+            </span>
+          </div>
+
+          {banner && (
+            <div
+              role="status"
+              className={`mb-5 rounded-xl border px-4 py-3 text-sm font-medium ${
+                banner.isError
+                  ? 'border-red-200 bg-red-50 text-red-800'
+                  : 'border-emerald-200 bg-emerald-50 text-emerald-900'
+              }`}
+            >
+              {banner.text}
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+            {/* Left: Login or Public Merchant Registration */}
+            <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-6">
+              <div className="mb-5 flex gap-2 rounded-xl bg-slate-100 p-1">
+                <button
+                  type="button"
+                  onClick={() => setAuthView('login')}
+                  className={`flex-1 rounded-lg py-2 text-xs font-bold transition ${
+                    authView === 'login' ? 'bg-white text-navy-950 shadow-sm' : 'text-slate-600'
+                  }`}
+                >
+                  Sign In
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAuthView('register')}
+                  className={`flex-1 rounded-lg py-2 text-xs font-bold transition ${
+                    authView === 'register' ? 'bg-white text-navy-950 shadow-sm' : 'text-slate-600'
+                  }`}
+                >
+                  New Merchant Onboarding
+                </button>
+              </div>
+
+              {authView === 'login' ? (
+                <form onSubmit={handleLogin} className="space-y-4">
+                  <div>
+                    <h2 className="text-base font-bold text-navy-950">Portal Sign In</h2>
+                    <p className="text-xs text-slate-500">
+                      Your dashboard and permissions are mapped strictly to your account role.
+                    </p>
+                  </div>
+                  <div>
+                    <label htmlFor="login-email" className="mb-1 block text-xs font-semibold text-slate-700">
+                      Email Address
+                    </label>
+                    <input
+                      id="login-email"
+                      type="email"
+                      required
+                      className={inputClass}
+                      value={loginEmail}
+                      onChange={(e) => setLoginEmail(e.target.value)}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="login-pass" className="mb-1 block text-xs font-semibold text-slate-700">
+                      Password
+                    </label>
+                    <input
+                      id="login-pass"
+                      type="password"
+                      required
+                      className={inputClass}
+                      value={loginPassword}
+                      onChange={(e) => setLoginPassword(e.target.value)}
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    className="w-full rounded-xl bg-navy-900 py-2.5 text-sm font-bold text-white hover:bg-navy-950"
+                  >
+                    Sign In to Portal
+                  </button>
+                </form>
+              ) : (
+                <form onSubmit={handleRegisterMerchant} className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <h2 className="text-base font-bold text-navy-950">Onboard & Create Credentials</h2>
+                      <p className="text-xs text-slate-500">
+                        Submit business, payment, and KYC details. Status starts as PENDING.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={fillSampleMerchant}
+                      className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-navy-900 hover:bg-slate-100"
+                    >
+                      Fill Sample
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setMerchantType('PRIVATE')}
+                      className={`rounded-lg border p-2 text-left text-xs font-bold ${
+                        merchantType === 'PRIVATE' ? 'border-navy-900 bg-sky-50 text-navy-950' : 'border-slate-200'
+                      }`}
+                    >
+                      Private Sector
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setMerchantType('GOVERNMENT')}
+                      className={`rounded-lg border p-2 text-left text-xs font-bold ${
+                        merchantType === 'GOVERNMENT' ? 'border-navy-900 bg-sky-50 text-navy-950' : 'border-slate-200'
+                      }`}
+                    >
+                      Government
+                    </button>
+                  </div>
+                  <input
+                    required
+                    className={inputClass}
+                    value={businessName}
+                    onChange={(e) => setBusinessName(e.target.value)}
+                    placeholder="Business / Institution Name"
+                  />
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <input
+                      required
+                      className={inputClass}
+                      value={registrationNumber}
+                      onChange={(e) => setRegistrationNumber(e.target.value)}
+                      placeholder="Reg / Gazette No."
+                    />
+                    <input
+                      required
+                      className={inputClass}
+                      value={kraPin}
+                      onChange={(e) => setKraPin(e.target.value)}
+                      placeholder="KRA PIN"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <input
+                      required
+                      type="email"
+                      className={inputClass}
+                      value={contactEmail}
+                      onChange={(e) => setContactEmail(e.target.value)}
+                      placeholder="Login Email"
+                    />
+                    <input
+                      required
+                      type="text"
+                      className={inputClass}
+                      value={onboardPassword}
+                      onChange={(e) => setOnboardPassword(e.target.value)}
+                      placeholder="Create Password"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <input
+                      className={inputClass}
+                      value={settlementAccount}
+                      onChange={(e) => setSettlementAccount(e.target.value)}
+                      placeholder="Settlement Account"
+                    />
+                    <input
+                      className={inputClass}
+                      value={onboardPaybill}
+                      onChange={(e) => setOnboardPaybill(e.target.value)}
+                      placeholder="Preferred Paybill (optional)"
+                    />
+                  </div>
+                  <label className="flex items-start gap-2 rounded-lg bg-sky-50 p-2.5 text-[11px] text-sky-950">
+                    <input
+                      type="checkbox"
+                      className="mt-0.5"
+                      checked={consentAccepted}
+                      onChange={(e) => setConsentAccepted(e.target.checked)}
+                    />
+                    <span>{t.consentLabel}</span>
+                  </label>
+                  <button
+                    type="submit"
+                    className="w-full rounded-xl bg-mpesa-500 py-2.5 text-sm font-bold text-white hover:bg-mpesa-600"
+                  >
+                    Create Merchant Account & Submit KYC
+                  </button>
+                </form>
+              )}
+            </section>
+
+            {/* Right: Plaintext Demo Credentials */}
+            <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-6">
+              <h2 className="text-base font-bold text-navy-950">Demo Credentials (Plaintext)</h2>
+              <p className="mt-0.5 mb-4 text-xs text-slate-500">
+                Click <strong>Use</strong> on any account below to pre-fill the login form and test role-mapped access.
+              </p>
+              <div className="space-y-2.5">
+                {demoAccounts.map((acc) => (
+                  <div
+                    key={acc.email}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs"
+                  >
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <strong className="text-navy-950">{acc.name}</strong>
+                        <span
+                          className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                            acc.role === 'COMPLIANCE_ADMIN'
+                              ? 'bg-navy-900 text-white'
+                              : 'bg-mpesa-500/15 text-mpesa-600'
+                          }`}
+                        >
+                          {acc.role}
+                        </span>
+                      </div>
+                      <div className="mt-1 font-mono text-[11px] text-slate-600">
+                        Email: <strong className="text-slate-900">{acc.email}</strong> · Password:{' '}
+                        <strong className="text-slate-900">{acc.password}</strong>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAuthView('login');
+                        setLoginEmail(acc.email);
+                        setLoginPassword(acc.password);
+                      }}
+                      className="rounded-lg border border-navy-900/20 bg-white px-3 py-1.5 text-xs font-semibold text-navy-900 hover:bg-sky-50"
+                    >
+                      Use
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </section>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-slate-50 pb-20 lg:flex lg:pb-0">
       {/* Desktop Corporate Sidebar */}
@@ -593,23 +911,18 @@ export default function App() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              {isMerchantView && merchants.length > 0 && (
-                <select
-                  aria-label="Active Merchant Account"
-                  value={activeMerchantAccount?.id || ''}
-                  onChange={(e) => {
-                    setActiveMerchantAccountId(e.target.value);
-                    setSelectedMerchantId(e.target.value);
-                  }}
-                  className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-navy-950"
+              <div className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs">
+                <span className="font-semibold text-navy-950">{currentUser.name}</span>
+                <span
+                  className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                    role === 'COMPLIANCE_ADMIN'
+                      ? 'bg-navy-900 text-white'
+                      : 'bg-mpesa-500/15 text-mpesa-600'
+                  }`}
                 >
-                  {merchants.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      Account: {m.businessName}
-                    </option>
-                  ))}
-                </select>
-              )}
+                  {role === 'COMPLIANCE_ADMIN' ? 'ADMIN' : 'MERCHANT'}
+                </span>
+              </div>
 
               <button
                 type="button"
@@ -620,29 +933,13 @@ export default function App() {
                 {hideBalances ? 'Show KES' : 'Hide KES'}
               </button>
 
-              <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setRole('MERCHANT');
-                    if (tab === 'approvals') setTab('onboarding');
-                  }}
-                  className={`rounded-md px-2.5 py-1 text-xs font-semibold transition ${
-                    role === 'MERCHANT' ? 'bg-white text-navy-950 shadow-sm' : 'text-slate-600'
-                  }`}
-                >
-                  {t.roleMerchant}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setRole('COMPLIANCE_ADMIN')}
-                  className={`rounded-md px-2.5 py-1 text-xs font-semibold transition ${
-                    role === 'COMPLIANCE_ADMIN' ? 'bg-white text-navy-950 shadow-sm' : 'text-slate-600'
-                  }`}
-                >
-                  {t.roleAdmin}
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100"
+              >
+                Logout
+              </button>
 
               <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5">
                 <button
@@ -994,6 +1291,21 @@ export default function App() {
                             placeholder="e.g. 522522 (optional)"
                           />
                         </div>
+                      </div>
+
+                      <div>
+                        <label htmlFor="onboard-pw" className="mb-1 block text-xs font-semibold text-slate-700">
+                          Portal Login Password (for Merchant Login)
+                        </label>
+                        <input
+                          id="onboard-pw"
+                          type="text"
+                          required
+                          className={inputClass}
+                          value={onboardPassword}
+                          onChange={(e) => setOnboardPassword(e.target.value)}
+                          placeholder="Merchant@2026"
+                        />
                       </div>
 
                       <div>

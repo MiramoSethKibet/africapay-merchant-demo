@@ -10,6 +10,7 @@ import type {
   Settlement,
   Transaction,
   TransactionStatus,
+  UserAccount,
 } from './types';
 
 const app = express();
@@ -156,6 +157,40 @@ async function sendDarajaStkPush(params: {
     responsePayload: data,
   };
 }
+
+const users: UserAccount[] = [
+  {
+    id: 'USR-ADMIN-1',
+    email: 'admin@africapay.co.ke',
+    password: 'Admin@2026',
+    name: 'Compliance & Ops Admin',
+    role: 'COMPLIANCE_ADMIN',
+  },
+  {
+    id: 'USR-MRC-1001',
+    email: 'revenue@nairobiwater.go.ke',
+    password: 'Merchant@2026',
+    name: 'Nairobi Water & Sewerage Co.',
+    role: 'MERCHANT',
+    merchantId: 'MRC-1001',
+  },
+  {
+    id: 'USR-MRC-1002',
+    email: 'finance@savannahmart.co.ke',
+    password: 'Merchant@2026',
+    name: 'Savannah Mart Retail Ltd',
+    role: 'MERCHANT',
+    merchantId: 'MRC-1002',
+  },
+  {
+    id: 'USR-MRC-1003',
+    email: 'payments@huduma.go.ke',
+    password: 'Merchant@2026',
+    name: 'Huduma e-Services Portal',
+    role: 'MERCHANT',
+    merchantId: 'MRC-1003',
+  },
+];
 
 // In-memory mocked datastore (seeded for live interview demo)
 const merchants: Merchant[] = [
@@ -316,6 +351,41 @@ app.get('/api/health', (_req, res) => {
   res.json({ status: 'ok', service: 'africapay-demo-api', timestamp: new Date().toISOString() });
 });
 
+app.get('/api/auth/demo-accounts', (_req, res) => {
+  res.json(
+    users.map((u) => ({
+      email: u.email,
+      password: u.password,
+      name: u.name,
+      role: u.role,
+      merchantId: u.merchantId,
+    }))
+  );
+});
+
+app.post('/api/auth/login', (req, res) => {
+  const { email, password } = req.body as { email?: string; password?: string };
+  if (!email || !password) {
+    return res.status(400).json({ error: 'Email and password are required.' });
+  }
+  const user = users.find(
+    (u) => u.email.toLowerCase() === email.trim().toLowerCase() && u.password === password
+  );
+  if (!user) {
+    return res.status(401).json({ error: 'Invalid email or password.' });
+  }
+  addAudit(user.name, 'USER_LOGIN', user.merchantId || user.id, `Logged in as ${user.role}`);
+  return res.json({
+    user: {
+      id: user.id,
+      email: user.email,
+      name: user.name,
+      role: user.role,
+      merchantId: user.merchantId,
+    },
+  });
+});
+
 app.get('/api/daraja/status', (_req, res) => {
   res.json({
     configured: isDarajaConfigured(),
@@ -409,6 +479,7 @@ app.post('/api/merchants', (req, res) => {
     supportedRails,
     kycDocuments,
     consentAccepted,
+    password,
   } = req.body;
 
   if (!businessName || !registrationNumber || !kraPin || !consentAccepted) {
@@ -417,13 +488,21 @@ app.post('/api/merchants', (req, res) => {
     });
   }
 
+  const merchantId = `MRC-${1001 + merchants.length}`;
+  const loginEmail = (contactEmail || `${merchantId.toLowerCase()}@merchant.co.ke`).trim().toLowerCase();
+  const loginPassword = (typeof password === 'string' && password.trim()) || 'Merchant@2026';
+
+  if (users.some((u) => u.email.toLowerCase() === loginEmail)) {
+    return res.status(409).json({ error: `A portal account with email ${loginEmail} already exists.` });
+  }
+
   const newMerchant: Merchant = {
-    id: `MRC-${1001 + merchants.length}`,
+    id: merchantId,
     businessName,
     merchantType: merchantType === 'GOVERNMENT' ? 'GOVERNMENT' : 'PRIVATE',
     registrationNumber,
     kraPin,
-    contactEmail: contactEmail || 'merchant@example.co.ke',
+    contactEmail: loginEmail,
     contactPhone: contactPhone || '+254700000000',
     settlementAccount: settlementAccount || 'KCB-000112233',
     paybillNumber: paybillNumber || `40${1000 + merchants.length}`,
@@ -441,9 +520,23 @@ app.post('/api/merchants', (req, res) => {
     createdAt: new Date().toISOString(),
   };
 
+  const newUser: UserAccount = {
+    id: `USR-${merchantId}`,
+    email: loginEmail,
+    password: loginPassword,
+    name: businessName,
+    role: 'MERCHANT',
+    merchantId,
+  };
+
   merchants.unshift(newMerchant);
+  users.push(newUser);
   addAudit('Merchant Portal', 'MERCHANT_REGISTERED', newMerchant.id, `Onboarded ${businessName} (${newMerchant.merchantType})`);
-  res.status(201).json(newMerchant);
+  res.status(201).json({
+    ...newMerchant,
+    credentials: { email: newUser.email, password: newUser.password },
+    user: { id: newUser.id, email: newUser.email, name: newUser.name, role: newUser.role, merchantId: newUser.merchantId },
+  });
 });
 
 app.patch('/api/merchants/:id/kyc', (req, res) => {
