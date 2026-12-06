@@ -12,7 +12,7 @@ import type {
 } from '../server/types';
 import { copy, type Lang } from './i18n';
 
-type Tab = 'onboarding' | 'checkout' | 'ledger' | 'audit';
+type Tab = 'onboarding' | 'approvals' | 'checkout' | 'ledger' | 'audit';
 type OnboardingStep = 1 | 2 | 3;
 type KycFilter = 'ALL' | KycStatus;
 type RailFilter = 'ALL' | 'MPESA' | 'CARD';
@@ -446,12 +446,20 @@ export default function App() {
     );
   };
 
-  const navItems: { key: Tab; label: string; icon: string }[] = [
-    { key: 'onboarding', label: t.tabOnboarding, icon: '01' },
-    { key: 'checkout', label: t.tabCheckout, icon: '02' },
-    { key: 'ledger', label: t.tabLedger, icon: '03' },
-    { key: 'audit', label: t.tabAudit, icon: '04' },
-  ];
+  const navItems: { key: Tab; label: string; icon: string }[] = isMerchantView
+    ? [
+        { key: 'onboarding', label: t.tabOnboarding, icon: '01' },
+        { key: 'checkout', label: t.tabCheckout, icon: '02' },
+        { key: 'ledger', label: t.tabLedger, icon: '03' },
+        { key: 'audit', label: t.tabAudit, icon: '04' },
+      ]
+    : [
+        { key: 'onboarding', label: 'Merchant Onboarding', icon: '01' },
+        { key: 'approvals', label: 'Approval Queue', icon: '02' },
+        { key: 'checkout', label: t.tabCheckout, icon: '03' },
+        { key: 'ledger', label: t.tabLedger, icon: '04' },
+        { key: 'audit', label: t.tabAudit, icon: '05' },
+      ];
 
   const inputClass =
     'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-navy-900 focus:outline-none focus:ring-2 focus:ring-navy-900/15';
@@ -573,7 +581,10 @@ export default function App() {
               <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5">
                 <button
                   type="button"
-                  onClick={() => setRole('MERCHANT')}
+                  onClick={() => {
+                    setRole('MERCHANT');
+                    if (tab === 'approvals') setTab('onboarding');
+                  }}
                   className={`rounded-md px-2.5 py-1 text-xs font-semibold transition ${
                     role === 'MERCHANT' ? 'bg-white text-navy-950 shadow-sm' : 'text-slate-600'
                   }`}
@@ -745,8 +756,12 @@ export default function App() {
 
           {/* TAB 1: ONBOARDING & KYC */}
           {tab === 'onboarding' && (
-            <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
-              <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-5">
+            <div className={isMerchantView ? 'grid grid-cols-1 items-start gap-6 lg:grid-cols-12' : 'mx-auto max-w-2xl'}>
+              <section
+                className={`rounded-2xl border border-slate-200 bg-white p-6 shadow-sm ${
+                  isMerchantView ? 'lg:col-span-5' : ''
+                }`}
+              >
                 <div className="mb-4 flex items-start justify-between gap-2">
                   <div>
                     <h2 className="text-base font-bold text-navy-950">{t.registerTitle}</h2>
@@ -1090,7 +1105,7 @@ export default function App() {
                 </form>
               </section>
 
-              {isMerchantView ? (
+              {isMerchantView && (
                 <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-7">
                   <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
                     <div>
@@ -1173,139 +1188,142 @@ export default function App() {
                     <p className="text-sm text-slate-500">Submit the onboarding form on the left to view your status.</p>
                   )}
                 </section>
-              ) : (
-                <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-7">
-                  <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
-                    <div>
-                      <h2 className="text-base font-bold text-navy-950">Merchant & KYC Dual-Approval Queue</h2>
-                      <p className="mt-0.5 text-xs text-slate-500">
-                        Approve or reject KYC documents and Merchant Accounts independently.
-                      </p>
-                    </div>
-                    <input
-                      type="search"
-                      value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
-                      placeholder="Search name, ID, KRA PIN..."
-                      className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs focus:border-navy-900 focus:outline-none sm:w-52"
-                    />
-                  </div>
-
-                  <div className="mb-4 flex flex-wrap gap-1.5">
-                    {(['ALL', 'PENDING', 'APPROVED', 'REJECTED'] as KycFilter[]).map((f) => (
-                      <button
-                        key={f}
-                        type="button"
-                        onClick={() => setKycFilter(f)}
-                        className={`rounded-full border px-3 py-1 text-xs font-semibold transition ${
-                          kycFilter === f
-                            ? 'border-navy-900 bg-navy-900 text-white'
-                            : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
-                        }`}
-                      >
-                        {f}
-                      </button>
-                    ))}
-                  </div>
-
-                  <div className="overflow-x-auto rounded-xl border border-slate-200">
-                    <table className="w-full border-collapse text-left text-sm">
-                      <thead className="bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                        <tr>
-                          <th className="px-3.5 py-2.5">Merchant</th>
-                          <th className="px-3.5 py-2.5">KYC Docs</th>
-                          <th className="px-3.5 py-2.5">KYC Verification</th>
-                          <th className="px-3.5 py-2.5">Merchant Approval</th>
-                          <th className="px-3.5 py-2.5">Checkout</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-200">
-                        {filteredMerchants.map((m) => (
-                          <tr key={m.id} className="hover:bg-slate-50/70">
-                            <td className="px-3.5 py-3">
-                              <div className="font-semibold text-slate-900">{m.businessName}</div>
-                              <div className="text-xs text-slate-500">
-                                {m.id} · {m.merchantType} · {m.kraPin}
-                              </div>
-                            </td>
-                            <td className="px-3.5 py-3">
-                              <div className="flex max-w-[180px] flex-wrap gap-1">
-                                {m.kycDocuments.map((doc) => (
-                                  <span
-                                    key={doc}
-                                    className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-700"
-                                  >
-                                    {doc}
-                                  </span>
-                                ))}
-                              </div>
-                            </td>
-                            <td className="px-3.5 py-3">
-                              <div className="mb-1.5">
-                                <StatusBadge status={m.kycStatus} />
-                              </div>
-                              <div className="flex gap-1">
-                                <button
-                                  type="button"
-                                  onClick={() => handleKycDecision(m.id, 'APPROVED')}
-                                  className="rounded bg-mpesa-500 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-mpesa-600"
-                                >
-                                  Approve
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleKycDecision(m.id, 'REJECTED')}
-                                  className="rounded bg-red-700 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-red-800"
-                                >
-                                  Reject
-                                </button>
-                              </div>
-                            </td>
-                            <td className="px-3.5 py-3">
-                              <div className="mb-1.5">
-                                <StatusBadge status={m.merchantStatus} />
-                              </div>
-                              <div className="flex gap-1">
-                                <button
-                                  type="button"
-                                  onClick={() => handleMerchantApproval(m.id, 'APPROVED')}
-                                  className="rounded bg-navy-900 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-navy-950"
-                                >
-                                  Approve
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleMerchantApproval(m.id, 'REJECTED')}
-                                  className="rounded bg-red-700 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-red-800"
-                                >
-                                  Reject
-                                </button>
-                              </div>
-                            </td>
-                            <td className="px-3.5 py-3">
-                              {m.kycStatus === 'APPROVED' && m.merchantStatus === 'APPROVED' ? (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setSelectedMerchantId(m.id);
-                                    setTab('checkout');
-                                  }}
-                                  className="rounded-md border border-navy-900/20 bg-sky-50 px-2.5 py-1 text-xs font-semibold text-navy-900 hover:bg-sky-100"
-                                >
-                                  Pay →
-                                </button>
-                              ) : (
-                                <span className="text-[11px] text-slate-400">Locked</span>
-                              )}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </section>
               )}
             </div>
+          )}
+
+          {/* TAB 1B (ADMIN ONLY): APPROVAL QUEUE */}
+          {tab === 'approvals' && !isMerchantView && (
+            <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+              <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h2 className="text-base font-bold text-navy-950">Merchant & KYC Dual-Approval Queue</h2>
+                  <p className="mt-0.5 text-xs text-slate-500">
+                    Approve or reject KYC documents and Merchant Accounts independently. Newly onboarded accounts remain PENDING until approved.
+                  </p>
+                </div>
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search name, ID, KRA PIN..."
+                  className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs focus:border-navy-900 focus:outline-none sm:w-52"
+                />
+              </div>
+
+              <div className="mb-4 flex flex-wrap gap-1.5">
+                {(['ALL', 'PENDING', 'APPROVED', 'REJECTED'] as KycFilter[]).map((f) => (
+                  <button
+                    key={f}
+                    type="button"
+                    onClick={() => setKycFilter(f)}
+                    className={`rounded-full border px-3 py-1 text-xs font-semibold transition ${
+                      kycFilter === f
+                        ? 'border-navy-900 bg-navy-900 text-white'
+                        : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
+                    }`}
+                  >
+                    {f}
+                  </button>
+                ))}
+              </div>
+
+              <div className="overflow-x-auto rounded-xl border border-slate-200">
+                <table className="w-full border-collapse text-left text-sm">
+                  <thead className="bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    <tr>
+                      <th className="px-3.5 py-2.5">Merchant</th>
+                      <th className="px-3.5 py-2.5">KYC Docs</th>
+                      <th className="px-3.5 py-2.5">KYC Verification</th>
+                      <th className="px-3.5 py-2.5">Merchant Approval</th>
+                      <th className="px-3.5 py-2.5">Checkout</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200">
+                    {filteredMerchants.map((m) => (
+                      <tr key={m.id} className="hover:bg-slate-50/70">
+                        <td className="px-3.5 py-3">
+                          <div className="font-semibold text-slate-900">{m.businessName}</div>
+                          <div className="text-xs text-slate-500">
+                            {m.id} · {m.merchantType} · {m.kraPin}
+                          </div>
+                        </td>
+                        <td className="px-3.5 py-3">
+                          <div className="flex max-w-[180px] flex-wrap gap-1">
+                            {m.kycDocuments.map((doc) => (
+                              <span
+                                key={doc}
+                                className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-700"
+                              >
+                                {doc}
+                              </span>
+                            ))}
+                          </div>
+                        </td>
+                        <td className="px-3.5 py-3">
+                          <div className="mb-1.5">
+                            <StatusBadge status={m.kycStatus} />
+                          </div>
+                          <div className="flex gap-1">
+                            <button
+                              type="button"
+                              onClick={() => handleKycDecision(m.id, 'APPROVED')}
+                              className="rounded bg-mpesa-500 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-mpesa-600"
+                            >
+                              Approve
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleKycDecision(m.id, 'REJECTED')}
+                              className="rounded bg-red-700 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-red-800"
+                            >
+                              Reject
+                            </button>
+                          </div>
+                        </td>
+                        <td className="px-3.5 py-3">
+                          <div className="mb-1.5">
+                            <StatusBadge status={m.merchantStatus} />
+                          </div>
+                          <div className="flex gap-1">
+                            <button
+                              type="button"
+                              onClick={() => handleMerchantApproval(m.id, 'APPROVED')}
+                              className="rounded bg-navy-900 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-navy-950"
+                            >
+                              Approve
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleMerchantApproval(m.id, 'REJECTED')}
+                              className="rounded bg-red-700 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-red-800"
+                            >
+                              Reject
+                            </button>
+                          </div>
+                        </td>
+                        <td className="px-3.5 py-3">
+                          {m.kycStatus === 'APPROVED' && m.merchantStatus === 'APPROVED' ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedMerchantId(m.id);
+                                setTab('checkout');
+                              }}
+                              className="rounded-md border border-navy-900/20 bg-sky-50 px-2.5 py-1 text-xs font-semibold text-navy-900 hover:bg-sky-100"
+                            >
+                              Pay →
+                            </button>
+                          ) : (
+                            <span className="text-[11px] text-slate-400">Locked</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
           )}
 
           {/* TAB 2: M-PESA & CARD CHECKOUT (MERGED MOBILE + WEB) */}
@@ -1934,7 +1952,9 @@ export default function App() {
 
       {/* Mobile Bottom App Navigation Bar */}
       <nav
-        className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 border-t border-slate-200 bg-white/95 backdrop-blur lg:hidden"
+        className={`fixed inset-x-0 bottom-0 z-30 grid border-t border-slate-200 bg-white/95 backdrop-blur lg:hidden ${
+          isMerchantView ? 'grid-cols-4' : 'grid-cols-5'
+        }`}
         aria-label="Mobile navigation"
       >
         {navItems.map((item) => (
