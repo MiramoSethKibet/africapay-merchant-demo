@@ -13,6 +13,8 @@ export interface Merchant {
   contactEmail: string;
   contactPhone: string;
   settlementAccount: string;
+  paybillNumber?: string;
+  supportedRails?: PaymentChannel[];
   kycDocuments: string[];
   kycStatus: KycStatus;
   consentAccepted: boolean;

@@ -66,6 +66,8 @@ export default function App() {
   const [channel, setChannel] = useState<PaymentChannel>('MPESA_STK');
   const [amountKes, setAmountKes] = useState('1500');
   const [customerPhoneOrCard, setCustomerPhoneOrCard] = useState('+254704344030');
+  const [accountReference, setAccountReference] = useState('INV-2026-001');
+  const [billingEmail, setBillingEmail] = useState('customer@example.co.ke');
   const [cardNumber, setCardNumber] = useState('4111 1111 1111 1111');
   const [cardExpiry, setCardExpiry] = useState('12/28');
   const [cardCvv, setCardCvv] = useState('424');
@@ -260,6 +262,8 @@ export default function App() {
         channel,
         amountKes: Number(amountKes),
         customerPhoneOrCard: isCardChannel ? cardNumber : customerPhoneOrCard,
+        accountReference,
+        billingEmail: isCardChannel ? billingEmail : undefined,
         cardExpiry: isCardChannel ? cardExpiry : undefined,
         cardholderName: isCardChannel ? cardholderName : undefined,
         idempotencyKey: `idem-${Date.now()}`,
@@ -338,6 +342,7 @@ export default function App() {
 
   const pendingKycCount = merchants.filter((m) => m.kycStatus === 'PENDING').length;
   const approvedMerchants = merchants.filter((m) => m.kycStatus === 'APPROVED');
+  const selectedMerchant = approvedMerchants.find((m) => m.id === selectedMerchantId) || approvedMerchants[0];
 
   const filteredMerchants = merchants.filter((m) => {
     const matchesStatus = kycFilter === 'ALL' || m.kycStatus === kycFilter;
@@ -992,6 +997,18 @@ export default function App() {
                                 >
                                   Reject
                                 </button>
+                                {m.kycStatus === 'APPROVED' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setSelectedMerchantId(m.id);
+                                      setTab('checkout');
+                                    }}
+                                    className="rounded-md border border-navy-900/20 bg-sky-50 px-2.5 py-1 text-xs font-semibold text-navy-900 hover:bg-sky-100"
+                                  >
+                                    Pay →
+                                  </button>
+                                )}
                               </div>
                             </td>
                           )}
@@ -1028,9 +1045,37 @@ export default function App() {
                     </select>
                   </div>
 
+                  {/* Linked KYC & Settlement Profile Banner */}
+                  {selectedMerchant && (
+                    <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3.5 text-xs">
+                      <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-bold text-navy-950">
+                          Linked KYC Profile: {selectedMerchant.businessName} ({selectedMerchant.id})
+                        </span>
+                        <StatusBadge status={selectedMerchant.kycStatus} />
+                      </div>
+                      <div className="grid grid-cols-1 gap-1.5 text-[11px] text-slate-700 sm:grid-cols-3">
+                        <div>
+                          <span className="font-semibold text-slate-500">KRA PIN:</span> {selectedMerchant.kraPin}
+                        </div>
+                        <div>
+                          <span className="font-semibold text-slate-500">Paybill No:</span>{' '}
+                          <span className="font-mono font-bold text-mpesa-600">
+                            {selectedMerchant.paybillNumber || '400200'}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="font-semibold text-slate-500">Settlement:</span>{' '}
+                          <span className="font-mono font-semibold">{selectedMerchant.settlementAccount}</span>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* 4 Dedicated Payment Rail Tabs */}
                   <div>
                     <label className="mb-1.5 block text-xs font-semibold text-slate-700">{t.channel}</label>
-                    <div className="grid grid-cols-2 gap-2.5">
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="tablist" aria-label="Payment rails">
                       {PAYMENT_RAILS.map((rail) => {
                         const selected = channel === rail.id;
                         const isMpesa = rail.badge === 'MPESA';
@@ -1038,82 +1083,200 @@ export default function App() {
                           <button
                             key={rail.id}
                             type="button"
+                            role="tab"
+                            aria-selected={selected}
                             onClick={() => handleChannelSelect(rail.id)}
-                            className={`rounded-xl border p-3 text-left transition ${
+                            className={`rounded-xl border px-3 py-2.5 text-left transition ${
                               selected
                                 ? isMpesa
-                                  ? 'border-mpesa-500 bg-emerald-50/70 ring-2 ring-mpesa-500/20'
-                                  : 'border-navy-900 bg-sky-50/70 ring-2 ring-navy-900/15'
-                                : 'border-slate-200 hover:border-slate-300'
+                                  ? 'border-mpesa-500 bg-mpesa-500 text-white shadow-sm'
+                                  : 'border-navy-900 bg-navy-900 text-white shadow-sm'
+                                : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
                             }`}
                           >
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-xs font-bold text-slate-900">{rail.title}</span>
-                              <span
-                                className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
-                                  isMpesa ? 'bg-mpesa-500/15 text-mpesa-600' : 'bg-navy-900/10 text-navy-900'
-                                }`}
-                              >
-                                {rail.badge}
-                              </span>
+                            <div className="text-xs font-bold">{rail.title}</div>
+                            <div className={`mt-0.5 text-[10px] ${selected ? 'text-white/85' : 'text-slate-500'}`}>
+                              {rail.subtitle}
                             </div>
-                            <div className="mt-0.5 text-[11px] text-slate-500">{rail.subtitle}</div>
                           </button>
                         );
                       })}
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <div>
-                      <label htmlFor="amt" className="mb-1 block text-xs font-semibold text-slate-700">
-                        {t.amount}
-                      </label>
-                      <input
-                        id="amt"
-                        type="number"
-                        min="1"
-                        required
-                        className={inputClass}
-                        value={amountKes}
-                        onChange={(e) => setAmountKes(e.target.value)}
-                      />
+                  {/* TAB PANEL A: M-PESA STK PUSH */}
+                  {channel === 'MPESA_STK' && (
+                    <div className="space-y-3 rounded-xl border border-emerald-200 bg-slate-50/70 p-4">
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <div>
+                          <label htmlFor="stk-phone" className="mb-1 block text-xs font-semibold text-slate-700">
+                            Customer Safaricom Number
+                          </label>
+                          <input
+                            id="stk-phone"
+                            required
+                            className={inputClass}
+                            value={customerPhoneOrCard}
+                            onChange={(e) => setCustomerPhoneOrCard(e.target.value)}
+                            placeholder="+254704344030"
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor="stk-amt" className="mb-1 block text-xs font-semibold text-slate-700">
+                            {t.amount}
+                          </label>
+                          <input
+                            id="stk-amt"
+                            type="number"
+                            min="1"
+                            required
+                            className={inputClass}
+                            value={amountKes}
+                            onChange={(e) => setAmountKes(e.target.value)}
+                          />
+                        </div>
+                      </div>
+                      <div>
+                        <label htmlFor="stk-ref" className="mb-1 block text-xs font-semibold text-slate-700">
+                          Account / Invoice Reference
+                        </label>
+                        <input
+                          id="stk-ref"
+                          required
+                          className={inputClass}
+                          value={accountReference}
+                          onChange={(e) => setAccountReference(e.target.value)}
+                          placeholder="INV-2026-001"
+                        />
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs">
+                        <div>
+                          <div className="font-semibold text-slate-800">
+                            Safaricom Daraja Sandbox (Shortcode {darajaStatus.shortcode})
+                          </div>
+                          <div className="text-[11px] text-slate-500">
+                            {darajaStatus.configured
+                              ? 'Live Daraja OAuth & STK Push enabled on server.'
+                              : 'Env vars not set on server — using local mock simulator.'}
+                          </div>
+                        </div>
+                        {darajaStatus.configured && (
+                          <label className="inline-flex cursor-pointer items-center gap-2 font-semibold text-mpesa-600">
+                            <input
+                              type="checkbox"
+                              checked={useDarajaSandbox}
+                              onChange={(e) => setUseDarajaSandbox(e.target.checked)}
+                            />
+                            <span>Use Live Sandbox</span>
+                          </label>
+                        )}
+                      </div>
                     </div>
-                    {!isCardChannel ? (
-                      <div>
-                        <label htmlFor="cust" className="mb-1 block text-xs font-semibold text-slate-700">
-                          {t.customerRef}
-                        </label>
-                        <input
-                          id="cust"
-                          required
-                          className={inputClass}
-                          value={customerPhoneOrCard}
-                          onChange={(e) => setCustomerPhoneOrCard(e.target.value)}
-                        />
-                      </div>
-                    ) : (
-                      <div>
-                        <label htmlFor="ch-name" className="mb-1 block text-xs font-semibold text-slate-700">
-                          Cardholder Name
-                        </label>
-                        <input
-                          id="ch-name"
-                          required
-                          className={inputClass}
-                          value={cardholderName}
-                          onChange={(e) => setCardholderName(e.target.value.toUpperCase())}
-                        />
-                      </div>
-                    )}
-                  </div>
+                  )}
 
+                  {/* TAB PANEL B: M-PESA PAYBILL (C2B) */}
+                  {channel === 'MPESA_C2B' && (
+                    <div className="space-y-3 rounded-xl border border-emerald-200 bg-slate-50/70 p-4">
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <div>
+                          <label htmlFor="pb-no" className="mb-1 block text-xs font-semibold text-slate-700">
+                            Linked Merchant Paybill No.
+                          </label>
+                          <input
+                            id="pb-no"
+                            readOnly
+                            className={`${inputClass} bg-slate-100 font-mono font-bold text-mpesa-600`}
+                            value={selectedMerchant?.paybillNumber || '400200'}
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor="pb-acc" className="mb-1 block text-xs font-semibold text-slate-700">
+                            Account / Bill Reference
+                          </label>
+                          <input
+                            id="pb-acc"
+                            required
+                            className={inputClass}
+                            value={accountReference}
+                            onChange={(e) => setAccountReference(e.target.value)}
+                            placeholder="INV-2026-001"
+                          />
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <div>
+                          <label htmlFor="pb-phone" className="mb-1 block text-xs font-semibold text-slate-700">
+                            Customer Phone (+254...)
+                          </label>
+                          <input
+                            id="pb-phone"
+                            required
+                            className={inputClass}
+                            value={customerPhoneOrCard}
+                            onChange={(e) => setCustomerPhoneOrCard(e.target.value)}
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor="pb-amt" className="mb-1 block text-xs font-semibold text-slate-700">
+                            {t.amount}
+                          </label>
+                          <input
+                            id="pb-amt"
+                            type="number"
+                            min="1"
+                            required
+                            className={inputClass}
+                            value={amountKes}
+                            onChange={(e) => setAmountKes(e.target.value)}
+                          />
+                        </div>
+                      </div>
+                      <div className="rounded-lg border border-emerald-200 bg-white p-3 text-xs text-slate-700">
+                        <div className="font-bold text-mpesa-600">Lipa na M-Pesa Paybill Instructions</div>
+                        <div className="mt-1">
+                          1. M-Pesa → Lipa na M-Pesa → Paybill · 2. Business No:{' '}
+                          <strong className="font-mono">{selectedMerchant?.paybillNumber || '400200'}</strong> · 3. Account:{' '}
+                          <strong className="font-mono">{accountReference || 'INV-2026-001'}</strong>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* TAB PANEL C & D: VISA CARD & MASTERCARD */}
                   {isCardChannel && (
-                    <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-3.5">
+                    <div className="space-y-3 rounded-xl border border-sky-200 bg-slate-50/70 p-4">
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <div>
+                          <label htmlFor="ch-name" className="mb-1 block text-xs font-semibold text-slate-700">
+                            Cardholder Name
+                          </label>
+                          <input
+                            id="ch-name"
+                            required
+                            className={inputClass}
+                            value={cardholderName}
+                            onChange={(e) => setCardholderName(e.target.value.toUpperCase())}
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor="bill-email" className="mb-1 block text-xs font-semibold text-slate-700">
+                            Receipt / Billing Email
+                          </label>
+                          <input
+                            id="bill-email"
+                            type="email"
+                            required
+                            className={inputClass}
+                            value={billingEmail}
+                            onChange={(e) => setBillingEmail(e.target.value)}
+                          />
+                        </div>
+                      </div>
+
                       <div>
                         <div className="mb-1 flex items-center justify-between">
                           <label htmlFor="card-num" className="text-xs font-semibold text-slate-700">
-                            {channel} Card Number
+                            {channel === 'VISA' ? 'Visa' : 'Mastercard'} Card Number
                           </label>
                           <span
                             className={`text-[11px] font-bold ${
@@ -1135,7 +1298,8 @@ export default function App() {
                           placeholder={channel === 'VISA' ? '4111 1111 1111 1111' : '5500 0000 0000 0004'}
                         />
                       </div>
-                      <div className="grid grid-cols-2 gap-3">
+
+                      <div className="grid grid-cols-3 gap-3">
                         <div>
                           <label htmlFor="card-exp" className="mb-1 block text-xs font-semibold text-slate-700">
                             Expiry (MM/YY)
@@ -1167,32 +1331,21 @@ export default function App() {
                             placeholder="424"
                           />
                         </div>
-                      </div>
-                    </div>
-                  )}
-
-                  {channel === 'MPESA_STK' && (
-                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs">
-                      <div>
-                        <div className="font-semibold text-slate-800">
-                          Safaricom Daraja Sandbox (Shortcode {darajaStatus.shortcode})
-                        </div>
-                        <div className="text-[11px] text-slate-500">
-                          {darajaStatus.configured
-                            ? 'Live Daraja OAuth & STK Push enabled on server.'
-                            : 'Env vars not set on server — using local mock simulator.'}
-                        </div>
-                      </div>
-                      {darajaStatus.configured && (
-                        <label className="inline-flex cursor-pointer items-center gap-2 font-semibold text-mpesa-600">
+                        <div>
+                          <label htmlFor="card-amt" className="mb-1 block text-xs font-semibold text-slate-700">
+                            {t.amount}
+                          </label>
                           <input
-                            type="checkbox"
-                            checked={useDarajaSandbox}
-                            onChange={(e) => setUseDarajaSandbox(e.target.checked)}
+                            id="card-amt"
+                            type="number"
+                            min="1"
+                            required
+                            className={inputClass}
+                            value={amountKes}
+                            onChange={(e) => setAmountKes(e.target.value)}
                           />
-                          <span>Use Live Sandbox</span>
-                        </label>
-                      )}
+                        </div>
+                      </div>
                     </div>
                   )}
 

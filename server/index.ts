@@ -143,6 +143,8 @@ const merchants: Merchant[] = [
     contactEmail: 'revenue@nairobiwater.go.ke',
     contactPhone: '+254711223344',
     settlementAccount: 'CBK-0100293847',
+    paybillNumber: '444400',
+    supportedRails: ['MPESA_STK', 'MPESA_C2B', 'VISA', 'MASTERCARD'],
     kycDocuments: ['Gazette_Notice.pdf', 'KRA_PIN_Cert.pdf', 'Signatory_ID.pdf'],
     kycStatus: 'APPROVED',
     consentAccepted: true,
@@ -157,6 +159,8 @@ const merchants: Merchant[] = [
     contactEmail: 'finance@savannahmart.co.ke',
     contactPhone: '+254722334455',
     settlementAccount: 'KCB-1102938475',
+    paybillNumber: '522522',
+    supportedRails: ['MPESA_STK', 'MPESA_C2B', 'VISA', 'MASTERCARD'],
     kycDocuments: ['CR12_Certificate.pdf', 'Business_Permit.pdf', 'Director_ID.pdf'],
     kycStatus: 'PENDING',
     consentAccepted: true,
@@ -171,6 +175,8 @@ const merchants: Merchant[] = [
     contactEmail: 'payments@huduma.go.ke',
     contactPhone: '+254733445566',
     settlementAccount: 'CBK-0100887766',
+    paybillNumber: '222222',
+    supportedRails: ['MPESA_STK', 'MPESA_C2B', 'VISA', 'MASTERCARD'],
     kycDocuments: ['Ministry_Authorization.pdf', 'PSP_Compliance_Signoff.pdf'],
     kycStatus: 'APPROVED',
     consentAccepted: true,
@@ -323,6 +329,8 @@ app.post('/api/merchants', (req, res) => {
     contactEmail: contactEmail || 'merchant@example.co.ke',
     contactPhone: contactPhone || '+254700000000',
     settlementAccount: settlementAccount || 'KCB-000112233',
+    paybillNumber: `40${1000 + merchants.length}`,
+    supportedRails: ['MPESA_STK', 'MPESA_C2B', 'VISA', 'MASTERCARD'],
     kycDocuments: Array.isArray(kycDocuments) && kycDocuments.length > 0
       ? kycDocuments
       : ['Business_Registration.pdf', 'KRA_PIN.pdf'],
@@ -388,6 +396,8 @@ app.post('/api/payments/initiate', async (req, res) => {
     useDarajaSandbox,
     cardExpiry,
     cardholderName,
+    accountReference,
+    billingEmail,
   } = req.body as {
     merchantId: string;
     channel: PaymentChannel;
@@ -397,6 +407,8 @@ app.post('/api/payments/initiate', async (req, res) => {
     useDarajaSandbox?: boolean;
     cardExpiry?: string;
     cardholderName?: string;
+    accountReference?: string;
+    billingEmail?: string;
   };
 
   const merchant = merchants.find((m) => m.id === merchantId);
@@ -421,7 +433,7 @@ app.post('/api/payments/initiate', async (req, res) => {
     ? maskCardNumber(customerPhoneOrCard || '4111111111111111')
     : customerPhoneOrCard || '+254704344030';
 
-  const reference = `AP-${Date.now().toString().slice(-6)}`;
+  const reference = accountReference?.trim() || `AP-${Date.now().toString().slice(-6)}`;
   let providerRef = isCard
     ? `3DS_${Date.now().toString().slice(-8)}`
     : `ws_CO_${Date.now().toString().slice(-8)}`;
@@ -430,10 +442,20 @@ app.post('/api/payments/initiate', async (req, res) => {
     endpoint: isCard ? 'CARD_3DS2_SANDBOX_GATEWAY' : 'LOCAL_MOCK_GATEWAY',
     requestPayload: {
       merchantId: merchant.id,
+      kycStatus: merchant.kycStatus,
+      settlementAccount: merchant.settlementAccount,
+      ...(channel === 'MPESA_C2B' ? { paybillNumber: merchant.paybillNumber || '400200' } : {}),
       channel: channel || 'MPESA_STK',
       amountKes: Number(amountKes),
       customerRef: maskedCustomerRef,
-      ...(isCard ? { cardExpiry: cardExpiry || '12/28', cardholderName: cardholderName || 'SETH ASUGA' } : {}),
+      accountReference: reference,
+      ...(isCard
+        ? {
+            cardExpiry: cardExpiry || '12/28',
+            cardholderName: cardholderName || 'SETH ASUGA',
+            billingEmail: billingEmail || merchant.contactEmail,
+          }
+        : {}),
       idempotencyKey: key,
     },
     responsePayload: {
