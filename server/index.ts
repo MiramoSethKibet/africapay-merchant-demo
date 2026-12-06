@@ -372,14 +372,31 @@ function createSettlementForTxn(txn: Transaction) {
   });
 }
 
+function maskCardNumber(raw: string): string {
+  const digits = raw.replace(/\D/g, '');
+  if (digits.length < 12) return raw;
+  return `${digits.slice(0, 4)} **** **** ${digits.slice(-4)}`;
+}
+
 app.post('/api/payments/initiate', async (req, res) => {
-  const { merchantId, channel, amountKes, customerPhoneOrCard, idempotencyKey, useDarajaSandbox } = req.body as {
+  const {
+    merchantId,
+    channel,
+    amountKes,
+    customerPhoneOrCard,
+    idempotencyKey,
+    useDarajaSandbox,
+    cardExpiry,
+    cardholderName,
+  } = req.body as {
     merchantId: string;
     channel: PaymentChannel;
     amountKes: number;
     customerPhoneOrCard: string;
     idempotencyKey?: string;
     useDarajaSandbox?: boolean;
+    cardExpiry?: string;
+    cardholderName?: string;
   };
 
   const merchant = merchants.find((m) => m.id === merchantId);
@@ -399,23 +416,32 @@ app.post('/api/payments/initiate', async (req, res) => {
     return res.json({ message: 'Duplicate request ignored (idempotent)', transaction: existing });
   }
 
+  const isCard = channel === 'VISA' || channel === 'MASTERCARD';
+  const maskedCustomerRef = isCard
+    ? maskCardNumber(customerPhoneOrCard || '4111111111111111')
+    : customerPhoneOrCard || '+254704344030';
+
   const reference = `AP-${Date.now().toString().slice(-6)}`;
-  let providerRef = `ws_CO_${Date.now().toString().slice(-8)}`;
+  let providerRef = isCard
+    ? `3DS_${Date.now().toString().slice(-8)}`
+    : `ws_CO_${Date.now().toString().slice(-8)}`;
   let darajaMessage: string | undefined;
   let gatewayTrace: Transaction['gatewayTrace'] = {
-    endpoint: 'LOCAL_MOCK_GATEWAY',
+    endpoint: isCard ? 'CARD_3DS2_SANDBOX_GATEWAY' : 'LOCAL_MOCK_GATEWAY',
     requestPayload: {
       merchantId: merchant.id,
       channel: channel || 'MPESA_STK',
       amountKes: Number(amountKes),
-      customerPhoneOrCard: customerPhoneOrCard || '+254704344030',
+      customerRef: maskedCustomerRef,
+      ...(isCard ? { cardExpiry: cardExpiry || '12/28', cardholderName: cardholderName || 'SETH ASUGA' } : {}),
       idempotencyKey: key,
     },
     responsePayload: {
       status: 'PENDING',
       reference,
       providerRef,
-      message: 'Simulated payment prompt queued',
+      ...(isCard ? { threeDSecure: '3DS2_OTP_CHALLENGE_REQUIRED' } : {}),
+      message: isCard ? '3DS2 OTP verification required' : 'Simulated payment prompt queued',
     },
   };
 
@@ -449,7 +475,7 @@ app.post('/api/payments/initiate', async (req, res) => {
     merchantName: merchant.businessName,
     channel: channel || 'MPESA_STK',
     amountKes: Number(amountKes),
-    customerPhoneOrCard: customerPhoneOrCard || '+254704344030',
+    customerPhoneOrCard: maskedCustomerRef,
     status: 'PENDING',
     providerRef,
     idempotencyKey: key,

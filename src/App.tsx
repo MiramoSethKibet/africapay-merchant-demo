@@ -66,6 +66,11 @@ export default function App() {
   const [channel, setChannel] = useState<PaymentChannel>('MPESA_STK');
   const [amountKes, setAmountKes] = useState('1500');
   const [customerPhoneOrCard, setCustomerPhoneOrCard] = useState('+254704344030');
+  const [cardNumber, setCardNumber] = useState('4111 1111 1111 1111');
+  const [cardExpiry, setCardExpiry] = useState('12/28');
+  const [cardCvv, setCardCvv] = useState('424');
+  const [cardholderName, setCardholderName] = useState('SETH KIBET ASUGA');
+  const [otpCode, setOtpCode] = useState('123456');
   const [activeTxn, setActiveTxn] = useState<Transaction | null>(null);
   const [darajaStatus, setDarajaStatus] = useState<{ configured: boolean; shortcode: string }>({
     configured: false,
@@ -195,9 +200,58 @@ export default function App() {
     }
   }
 
+  function handleChannelSelect(next: PaymentChannel) {
+    setChannel(next);
+    if (next === 'VISA') {
+      setCardNumber('4111 1111 1111 1111');
+    } else if (next === 'MASTERCARD') {
+      setCardNumber('5500 0000 0000 0004');
+    }
+  }
+
+  function formatCardInput(raw: string) {
+    const digits = raw.replace(/\D/g, '').slice(0, 16);
+    return digits.replace(/(.{4})/g, '$1 ').trim();
+  }
+
+  function formatExpiryInput(raw: string) {
+    const digits = raw.replace(/\D/g, '').slice(0, 4);
+    if (digits.length >= 3) return `${digits.slice(0, 2)}/${digits.slice(2)}`;
+    return digits;
+  }
+
+  const cardDigits = cardNumber.replace(/\D/g, '');
+  const detectedCardBrand = cardDigits.startsWith('4')
+    ? 'VISA'
+    : /^(5[1-5]|2[2-7])/.test(cardDigits)
+    ? 'MASTERCARD'
+    : 'UNKNOWN';
+  const isCardChannel = channel === 'VISA' || channel === 'MASTERCARD';
+  const isCardBrandMatch =
+    cardDigits.length === 16 &&
+    ((channel === 'VISA' && detectedCardBrand === 'VISA') ||
+      (channel === 'MASTERCARD' && detectedCardBrand === 'MASTERCARD'));
+  const isExpiryValid = /^(0[1-9]|1[0-2])\/\d{2}$/.test(cardExpiry);
+  const isCvvValid = /^\d{3,4}$/.test(cardCvv);
+
   async function handleInitiatePayment(e: React.FormEvent) {
     e.preventDefault();
     setBanner(null);
+
+    if (isCardChannel) {
+      if (!isCardBrandMatch) {
+        setBanner({
+          text: `Enter a valid 16-digit ${channel} number (Visa starts with 4; Mastercard starts with 5 or 2).`,
+          isError: true,
+        });
+        return;
+      }
+      if (!isExpiryValid || !isCvvValid) {
+        setBanner({ text: 'Enter a valid Expiry (MM/YY) and 3-digit CVV.', isError: true });
+        return;
+      }
+    }
+
     const res = await fetch('/api/payments/initiate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -205,7 +259,9 @@ export default function App() {
         merchantId: selectedMerchantId,
         channel,
         amountKes: Number(amountKes),
-        customerPhoneOrCard,
+        customerPhoneOrCard: isCardChannel ? cardNumber : customerPhoneOrCard,
+        cardExpiry: isCardChannel ? cardExpiry : undefined,
+        cardholderName: isCardChannel ? cardholderName : undefined,
         idempotencyKey: `idem-${Date.now()}`,
         useDarajaSandbox: channel === 'MPESA_STK' && useDarajaSandbox && darajaStatus.configured,
       }),
@@ -216,12 +272,24 @@ export default function App() {
       return;
     }
     setActiveTxn(data.transaction);
+    setOtpCode('123456');
     setBanner({
       text: data.darajaMessage
         ? `Daraja Sandbox STK Push sent (${data.transaction.providerRef}): ${data.darajaMessage}`
+        : isCardChannel
+        ? `3DS2 challenge initiated for ${data.transaction.id}. Enter OTP 123456 in the preview card.`
         : `Payment ${data.transaction.id} initiated (PENDING). Trigger a webhook below.`,
     });
     await refreshAll();
+  }
+
+  async function handleAuthorize3dsOtp() {
+    if (!activeTxn) return;
+    if (otpCode.trim() !== '123456') {
+      setBanner({ text: 'Invalid 3DS2 OTP code. Use test OTP 123456 (or click Simulate Failed).', isError: true });
+      return;
+    }
+    await handleWebhook(activeTxn.id, 'COMPLETED');
   }
 
   async function handleWebhook(transactionId: string, status: TransactionStatus) {
@@ -970,7 +1038,7 @@ export default function App() {
                           <button
                             key={rail.id}
                             type="button"
-                            onClick={() => setChannel(rail.id)}
+                            onClick={() => handleChannelSelect(rail.id)}
                             className={`rounded-xl border p-3 text-left transition ${
                               selected
                                 ? isMpesa
@@ -1011,19 +1079,97 @@ export default function App() {
                         onChange={(e) => setAmountKes(e.target.value)}
                       />
                     </div>
-                    <div>
-                      <label htmlFor="cust" className="mb-1 block text-xs font-semibold text-slate-700">
-                        {t.customerRef}
-                      </label>
-                      <input
-                        id="cust"
-                        required
-                        className={inputClass}
-                        value={customerPhoneOrCard}
-                        onChange={(e) => setCustomerPhoneOrCard(e.target.value)}
-                      />
-                    </div>
+                    {!isCardChannel ? (
+                      <div>
+                        <label htmlFor="cust" className="mb-1 block text-xs font-semibold text-slate-700">
+                          {t.customerRef}
+                        </label>
+                        <input
+                          id="cust"
+                          required
+                          className={inputClass}
+                          value={customerPhoneOrCard}
+                          onChange={(e) => setCustomerPhoneOrCard(e.target.value)}
+                        />
+                      </div>
+                    ) : (
+                      <div>
+                        <label htmlFor="ch-name" className="mb-1 block text-xs font-semibold text-slate-700">
+                          Cardholder Name
+                        </label>
+                        <input
+                          id="ch-name"
+                          required
+                          className={inputClass}
+                          value={cardholderName}
+                          onChange={(e) => setCardholderName(e.target.value.toUpperCase())}
+                        />
+                      </div>
+                    )}
                   </div>
+
+                  {isCardChannel && (
+                    <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-3.5">
+                      <div>
+                        <div className="mb-1 flex items-center justify-between">
+                          <label htmlFor="card-num" className="text-xs font-semibold text-slate-700">
+                            {channel} Card Number
+                          </label>
+                          <span
+                            className={`text-[11px] font-bold ${
+                              isCardBrandMatch ? 'text-emerald-700' : 'text-amber-700'
+                            }`}
+                          >
+                            {isCardBrandMatch
+                              ? `✓ Valid ${detectedCardBrand}`
+                              : `Detected: ${detectedCardBrand} (need 16-digit ${channel})`}
+                          </span>
+                        </div>
+                        <input
+                          id="card-num"
+                          required
+                          inputMode="numeric"
+                          className={`${inputClass} font-mono tracking-wider`}
+                          value={cardNumber}
+                          onChange={(e) => setCardNumber(formatCardInput(e.target.value))}
+                          placeholder={channel === 'VISA' ? '4111 1111 1111 1111' : '5500 0000 0000 0004'}
+                        />
+                      </div>
+                      <div className="grid grid-cols-2 gap-3">
+                        <div>
+                          <label htmlFor="card-exp" className="mb-1 block text-xs font-semibold text-slate-700">
+                            Expiry (MM/YY)
+                          </label>
+                          <input
+                            id="card-exp"
+                            required
+                            inputMode="numeric"
+                            maxLength={5}
+                            className={`${inputClass} font-mono`}
+                            value={cardExpiry}
+                            onChange={(e) => setCardExpiry(formatExpiryInput(e.target.value))}
+                            placeholder="12/28"
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor="card-cvv" className="mb-1 block text-xs font-semibold text-slate-700">
+                            CVV
+                          </label>
+                          <input
+                            id="card-cvv"
+                            required
+                            type="password"
+                            inputMode="numeric"
+                            maxLength={4}
+                            className={`${inputClass} font-mono`}
+                            value={cardCvv}
+                            onChange={(e) => setCardCvv(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                            placeholder="424"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  )}
 
                   {channel === 'MPESA_STK' && (
                     <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs">
@@ -1079,7 +1225,35 @@ export default function App() {
                           KES {activeTxn.amountKes.toLocaleString()}
                         </div>
                         <div className="mt-2 text-[11px] text-slate-300">
+                          {activeTxn.status === 'PENDING' && !activeTxn.channel.startsWith('MPESA') && (
+                            <div className="mt-1 space-y-2 rounded-lg border border-white/15 bg-slate-900/90 p-2.5">
+                              <div className="font-semibold text-sky-300">
+                                {activeTxn.channel === 'VISA' ? 'Visa Secure 3DS2' : 'Mastercard ID Check'}
+                              </div>
+                              <div className="text-[10px] text-slate-300">
+                                Card: {activeTxn.customerPhoneOrCard} · Enter bank OTP (test: <strong>123456</strong>)
+                              </div>
+                              <div className="flex gap-1.5">
+                                <input
+                                  type="text"
+                                  maxLength={6}
+                                  value={otpCode}
+                                  onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ''))}
+                                  className="w-24 rounded border border-slate-600 bg-slate-950 px-2 py-1 font-mono text-xs text-white"
+                                  aria-label="3DS2 OTP Code"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={handleAuthorize3dsOtp}
+                                  className="flex-1 rounded bg-sky-500 px-2 py-1 text-[11px] font-bold text-white hover:bg-sky-600"
+                                >
+                                  Verify OTP
+                                </button>
+                              </div>
+                            </div>
+                          )}
                           {activeTxn.status === 'PENDING' &&
+                            activeTxn.channel.startsWith('MPESA') &&
                             `Prompt sent to ${activeTxn.customerPhoneOrCard}. Waiting for PIN...`}
                           {activeTxn.status === 'COMPLETED' &&
                             `Confirmed! Receipt: ${activeTxn.providerRef}`}
