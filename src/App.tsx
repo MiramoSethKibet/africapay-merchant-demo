@@ -89,30 +89,42 @@ export default function App() {
     shortcode: '174379',
   });
   const [useDarajaSandbox, setUseDarajaSandbox] = useState(true);
+  const [kraStatus, setKraStatus] = useState<{ configured: boolean; baseUrl: string }>({
+    configured: false,
+    baseUrl: 'https://sbx.kra.go.ke',
+  });
+  const [kraTestMode, setKraTestMode] = useState<'BY_ID' | 'BY_PIN'>('BY_ID');
+  const [kraTaxpayerType, setKraTaxpayerType] = useState<'COMP' | 'KE'>('COMP');
+  const [kraQueryValue, setKraQueryValue] = useState('0000200S4304');
+  const [kraVerifyResult, setKraVerifyResult] = useState<Record<string, unknown> | null>(null);
+  const [kraLoading, setKraLoading] = useState(false);
 
   const t = copy[lang];
 
   async function refreshAll() {
     try {
-      const [mRes, tRes, sRes, aRes, dRes] = await Promise.all([
+      const [mRes, tRes, sRes, aRes, dRes, kRes] = await Promise.all([
         fetch('/api/merchants'),
         fetch('/api/transactions'),
         fetch('/api/settlements'),
         fetch('/api/audit-logs'),
         fetch('/api/daraja/status'),
+        fetch('/api/kra/status'),
       ]);
-      const [mData, tData, sData, aData, dData] = await Promise.all([
+      const [mData, tData, sData, aData, dData, kData] = await Promise.all([
         mRes.json(),
         tRes.json(),
         sRes.json(),
         aRes.json(),
         dRes.json(),
+        kRes.json(),
       ]);
       setMerchants(mData);
       setTransactions(tData);
       setSettlements(sData);
       setAuditLogs(aData);
       setDarajaStatus({ configured: Boolean(dData?.configured), shortcode: dData?.shortcode || '174379' });
+      setKraStatus({ configured: Boolean(kData?.configured), baseUrl: kData?.baseUrl || 'https://sbx.kra.go.ke' });
       if (activeTxn) {
         const updated = tData.find((tx: Transaction) => tx.id === activeTxn.id);
         if (updated) setActiveTxn(updated);
@@ -227,6 +239,36 @@ export default function App() {
     if (res.ok) {
       setBanner({ text: `Merchant Account approval updated to ${merchantStatus} for ${id}.` });
       await refreshAll();
+    }
+  }
+
+  async function handleVerifyKra(payload: {
+    merchantId?: string;
+    mode: 'BY_PIN' | 'BY_ID';
+    kraPin?: string;
+    taxpayerType?: 'COMP' | 'KE';
+    taxpayerId?: string;
+  }) {
+    setKraLoading(true);
+    setBanner(null);
+    try {
+      const res = await fetch('/api/kra/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      setKraVerifyResult(data);
+      if (!res.ok) {
+        setBanner({ text: data.error || 'KRA verification failed', isError: true });
+      } else {
+        setBanner({ text: `KRA GavaConnect check completed (HTTP ${data.httpStatus}).` });
+      }
+      await refreshAll();
+    } catch {
+      setBanner({ text: 'Failed to reach KRA verification endpoint.', isError: true });
+    } finally {
+      setKraLoading(false);
     }
   }
 
@@ -1264,7 +1306,7 @@ export default function App() {
                           <div className="mb-1.5">
                             <StatusBadge status={m.kycStatus} />
                           </div>
-                          <div className="flex gap-1">
+                          <div className="flex flex-wrap gap-1">
                             <button
                               type="button"
                               onClick={() => handleKycDecision(m.id, 'APPROVED')}
@@ -1278,6 +1320,16 @@ export default function App() {
                               className="rounded bg-red-700 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-red-800"
                             >
                               Reject
+                            </button>
+                            <button
+                              type="button"
+                              disabled={kraLoading}
+                              onClick={() =>
+                                handleVerifyKra({ merchantId: m.id, mode: 'BY_PIN', kraPin: m.kraPin })
+                              }
+                              className="rounded border border-sky-300 bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-navy-900 hover:bg-sky-100 disabled:opacity-50"
+                            >
+                              Verify KRA
                             </button>
                           </div>
                         </td>
@@ -1322,6 +1374,111 @@ export default function App() {
                     ))}
                   </tbody>
                 </table>
+              </div>
+
+              {/* KRA GavaConnect PIN Checker Panel */}
+              <div className="mt-6 rounded-xl border border-slate-200 bg-slate-50 p-4">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-bold text-navy-950">KRA GavaConnect PIN Checker (Sandbox)</h3>
+                    <p className="text-[11px] text-slate-500">
+                      {kraStatus.configured
+                        ? `Connected to ${kraStatus.baseUrl} — test Company Docs (COMP) or Personal ID (KE).`
+                        : 'Set KRA_CONSUMER_KEY & KRA_CONSUMER_SECRET on Render to enable live KRA sandbox checks.'}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setKraTestMode('BY_ID');
+                        setKraTaxpayerType('COMP');
+                        setKraQueryValue('0000200S4304');
+                      }}
+                      className="rounded-md border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
+                    >
+                      Sample Company (COMP)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setKraTestMode('BY_ID');
+                        setKraTaxpayerType('KE');
+                        setKraQueryValue('41789723');
+                      }}
+                      className="rounded-md border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
+                    >
+                      Sample Personal ID (KE)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setKraTestMode('BY_PIN');
+                        setKraQueryValue('P318295670X');
+                      }}
+                      className="rounded-md border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
+                    >
+                      Sample PIN
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-end gap-2.5">
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-slate-600">Lookup Mode</label>
+                    <select
+                      value={kraTestMode}
+                      onChange={(e) => setKraTestMode(e.target.value as 'BY_ID' | 'BY_PIN')}
+                      className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                    >
+                      <option value="BY_ID">By ID / Company Reg</option>
+                      <option value="BY_PIN">By KRA PIN</option>
+                    </select>
+                  </div>
+                  {kraTestMode === 'BY_ID' && (
+                    <div>
+                      <label className="mb-1 block text-[11px] font-semibold text-slate-600">Taxpayer Type</label>
+                      <select
+                        value={kraTaxpayerType}
+                        onChange={(e) => setKraTaxpayerType(e.target.value as 'COMP' | 'KE')}
+                        className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                      >
+                        <option value="COMP">Company (COMP)</option>
+                        <option value="KE">Personal Kenyan ID (KE)</option>
+                      </select>
+                    </div>
+                  )}
+                  <div className="min-w-[180px] flex-1">
+                    <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                      {kraTestMode === 'BY_PIN' ? 'KRA PIN' : 'ID / Registration Number'}
+                    </label>
+                    <input
+                      value={kraQueryValue}
+                      onChange={(e) => setKraQueryValue(e.target.value)}
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    disabled={kraLoading}
+                    onClick={() =>
+                      handleVerifyKra(
+                        kraTestMode === 'BY_ID'
+                          ? { mode: 'BY_ID', taxpayerType: kraTaxpayerType, taxpayerId: kraQueryValue }
+                          : { mode: 'BY_PIN', kraPin: kraQueryValue }
+                      )
+                    }
+                    className="rounded-lg bg-navy-900 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-navy-950 disabled:opacity-50"
+                  >
+                    {kraLoading ? 'Checking...' : 'Check with KRA'}
+                  </button>
+                </div>
+
+                {kraVerifyResult && (
+                  <pre className="mt-3 max-h-48 overflow-auto rounded-lg bg-slate-950 p-3 font-mono text-[11px] text-emerald-300">
+                    {JSON.stringify(kraVerifyResult, null, 2)}
+                  </pre>
+                )}
               </div>
             </section>
           )}

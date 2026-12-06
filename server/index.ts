@@ -29,6 +29,31 @@ const DARAJA_SHORTCODE = process.env.DARAJA_SHORTCODE || '174379';
 const DARAJA_CALLBACK_URL =
   process.env.DARAJA_CALLBACK_URL || 'https://africapay-merchant-demo.onrender.com/api/daraja/callback';
 
+// KRA GavaConnect Sandbox configuration (set via Render Environment Variables)
+const KRA_BASE_URL = process.env.KRA_BASE_URL || 'https://sbx.kra.go.ke';
+const KRA_CONSUMER_KEY = process.env.KRA_CONSUMER_KEY || '';
+const KRA_CONSUMER_SECRET = process.env.KRA_CONSUMER_SECRET || '';
+
+function isKraConfigured() {
+  return Boolean(KRA_CONSUMER_KEY && KRA_CONSUMER_SECRET);
+}
+
+async function getKraAccessToken(): Promise<string> {
+  const auth = Buffer.from(`${KRA_CONSUMER_KEY}:${KRA_CONSUMER_SECRET}`).toString('base64');
+  const res = await fetch(`${KRA_BASE_URL}/v1/token/generate?grant_type=client_credentials`, {
+    headers: { Authorization: `Basic ${auth}` },
+  });
+  if (!res.ok) {
+    const text = await res.text();
+    throw new Error(`KRA OAuth failed (${res.status}): ${text}`);
+  }
+  const data = (await res.json()) as { access_token?: string };
+  if (!data.access_token) {
+    throw new Error('KRA OAuth response missing access_token');
+  }
+  return data.access_token;
+}
+
 function isDarajaConfigured() {
   return Boolean(DARAJA_CONSUMER_KEY && DARAJA_CONSUMER_SECRET && DARAJA_PASSKEY);
 }
@@ -298,6 +323,73 @@ app.get('/api/daraja/status', (_req, res) => {
     shortcode: DARAJA_SHORTCODE,
     callbackUrl: DARAJA_CALLBACK_URL,
   });
+});
+
+app.get('/api/kra/status', (_req, res) => {
+  res.json({
+    configured: isKraConfigured(),
+    baseUrl: KRA_BASE_URL,
+  });
+});
+
+app.post('/api/kra/verify', async (req, res) => {
+  const { merchantId, mode, kraPin, taxpayerType, taxpayerId } = req.body as {
+    merchantId?: string;
+    mode?: 'BY_PIN' | 'BY_ID';
+    kraPin?: string;
+    taxpayerType?: 'KE' | 'NKE' | 'NKENR' | 'COMP';
+    taxpayerId?: string;
+  };
+
+  if (!isKraConfigured()) {
+    return res.status(400).json({
+      error: 'KRA GavaConnect env vars (KRA_CONSUMER_KEY, KRA_CONSUMER_SECRET) are not set on the server.',
+    });
+  }
+
+  const endpoint =
+    mode === 'BY_ID' ? `${KRA_BASE_URL}/checker/v1/pin` : `${KRA_BASE_URL}/checker/v1/pinbypin`;
+  const requestPayload =
+    mode === 'BY_ID'
+      ? { TaxpayerType: taxpayerType || 'COMP', TaxpayerID: taxpayerId || '0000200S4304' }
+      : { KRAPIN: (kraPin || 'P318295670X').trim().toUpperCase() };
+
+  try {
+    const token = await getKraAccessToken();
+    const kraRes = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(requestPayload),
+    });
+
+    const text = await kraRes.text();
+    let responsePayload: Record<string, unknown>;
+    try {
+      responsePayload = JSON.parse(text);
+    } catch {
+      responsePayload = { raw: text, httpStatus: kraRes.status };
+    }
+
+    addAudit(
+      'KRA GavaConnect',
+      'KRA_PIN_CHECKED',
+      merchantId || String(requestPayload.KRAPIN || requestPayload.TaxpayerID),
+      `Checked via ${endpoint} (HTTP ${kraRes.status})`
+    );
+
+    return res.status(kraRes.ok ? 200 : 502).json({
+      httpStatus: kraRes.status,
+      endpoint,
+      requestPayload,
+      responsePayload,
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'KRA verification failed';
+    return res.status(502).json({ error: msg });
+  }
 });
 
 app.get('/api/merchants', (_req, res) => {
