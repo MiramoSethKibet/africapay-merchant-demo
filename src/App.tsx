@@ -167,6 +167,12 @@ export default function App() {
     refreshAll();
   }, []);
 
+  useEffect(() => {
+    if (!banner) return;
+    const timer = setTimeout(() => setBanner(null), 5000);
+    return () => clearTimeout(timer);
+  }, [banner]);
+
   function fillSampleMerchant() {
     setBusinessName('Mombasa Port Logistics Ltd');
     setMerchantType('PRIVATE');
@@ -582,9 +588,42 @@ export default function App() {
   const inputClass =
     'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-navy-900 focus:outline-none focus:ring-2 focus:ring-navy-900/15';
 
+  const toastPopup = banner ? (
+    <div
+      role="alert"
+      aria-live="polite"
+      className={`fixed right-5 top-5 z-50 flex w-[calc(100vw-2.5rem)] max-w-md items-start gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-2xl transition-all ${
+        banner.isError ? 'border-l-4 border-l-red-600' : 'border-l-4 border-l-mpesa-500'
+      }`}
+    >
+      <div
+        className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-extrabold ${
+          banner.isError ? 'bg-red-100 text-red-700' : 'bg-emerald-100 text-emerald-700'
+        }`}
+      >
+        {banner.isError ? '!' : '✓'}
+      </div>
+      <div className="min-w-0 flex-1">
+        <div className="text-xs font-bold uppercase tracking-wider text-navy-950">
+          {banner.isError ? 'Action Required' : 'AfricaPay Notification'}
+        </div>
+        <p className="mt-0.5 text-xs leading-relaxed text-slate-700">{banner.text}</p>
+      </div>
+      <button
+        type="button"
+        onClick={() => setBanner(null)}
+        aria-label="Close notification"
+        className="rounded-md p-1 text-xs font-bold text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+      >
+        ✕
+      </button>
+    </div>
+  ) : null;
+
   if (!currentUser) {
     return (
       <div className="min-h-screen bg-slate-100 px-4 py-10">
+        {toastPopup}
         <div className="mx-auto max-w-5xl">
           <div className="mb-8 flex items-center justify-between">
             <div className="flex items-center gap-3">
@@ -624,19 +663,6 @@ export default function App() {
               </span>
             </div>
           </div>
-
-          {banner && (
-            <div
-              role="status"
-              className={`mb-5 rounded-xl border px-4 py-3 text-sm font-medium ${
-                banner.isError
-                  ? 'border-red-200 bg-red-50 text-red-800'
-                  : 'border-emerald-200 bg-emerald-50 text-emerald-900'
-              }`}
-            >
-              {banner.text}
-            </div>
-          )}
 
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
             {/* Left: Login or Public Merchant Registration */}
@@ -1034,25 +1060,7 @@ export default function App() {
         </header>
 
         <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
-          {banner && (
-            <div
-              role="status"
-              className={`mb-5 flex items-center justify-between rounded-xl border px-4 py-3 text-sm font-medium shadow-sm ${
-                banner.isError
-                  ? 'border-red-200 bg-red-50 text-red-800'
-                  : 'border-emerald-200 bg-emerald-50 text-emerald-900'
-              }`}
-            >
-              <span>{banner.text}</span>
-              <button
-                type="button"
-                onClick={() => setBanner(null)}
-                className="ml-4 text-xs font-bold opacity-60 hover:opacity-100"
-              >
-                ✕
-              </button>
-            </div>
-          )}
+          {toastPopup}
 
           {/* Verdict Row (Role-Scoped KPI Cards) */}
           {isMerchantView ? (
