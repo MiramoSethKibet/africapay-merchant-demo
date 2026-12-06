@@ -596,9 +596,33 @@ export default function App() {
                 <p className="text-xs text-slate-500">Digital Payments, Merchant Onboarding & Compliance Portal</p>
               </div>
             </div>
-            <span className="rounded-full border border-amber-300 bg-amber-50 px-3 py-1 text-xs font-bold uppercase text-amber-800">
-              Sandbox Demo
-            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setAuthView('login')}
+                className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                  authView === 'login'
+                    ? 'bg-navy-900 text-white'
+                    : 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                Sign In
+              </button>
+              <button
+                type="button"
+                onClick={() => setAuthView('register')}
+                className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                  authView === 'register'
+                    ? 'bg-mpesa-500 text-white'
+                    : 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                Sign Up
+              </button>
+              <span className="hidden rounded-full border border-amber-300 bg-amber-50 px-3 py-1 text-xs font-bold uppercase text-amber-800 sm:inline-block">
+                Sandbox Demo
+              </span>
+            </div>
           </div>
 
           {banner && (
@@ -634,7 +658,7 @@ export default function App() {
                     authView === 'register' ? 'bg-white text-navy-950 shadow-sm' : 'text-slate-600'
                   }`}
                 >
-                  New Merchant Onboarding
+                  Sign Up (New Merchant)
                 </button>
               </div>
 
@@ -678,6 +702,16 @@ export default function App() {
                   >
                     Sign In to Portal
                   </button>
+                  <p className="text-center text-xs text-slate-500">
+                    New merchant?{' '}
+                    <button
+                      type="button"
+                      onClick={() => setAuthView('register')}
+                      className="font-bold text-mpesa-600 hover:underline"
+                    >
+                      Sign Up here →
+                    </button>
+                  </p>
                 </form>
               ) : (
                 <form onSubmit={handleRegisterMerchant} className="space-y-3">
@@ -784,8 +818,18 @@ export default function App() {
                     type="submit"
                     className="w-full rounded-xl bg-mpesa-500 py-2.5 text-sm font-bold text-white hover:bg-mpesa-600"
                   >
-                    Create Merchant Account & Submit KYC
+                    Sign Up & Submit KYC
                   </button>
+                  <p className="text-center text-xs text-slate-500">
+                    Already have an account?{' '}
+                    <button
+                      type="button"
+                      onClick={() => setAuthView('login')}
+                      className="font-bold text-navy-900 hover:underline"
+                    >
+                      Sign In →
+                    </button>
+                  </p>
                 </form>
               )}
             </section>
@@ -902,6 +946,13 @@ export default function App() {
               </span>
             </div>
           </div>
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="mt-3 w-full rounded-lg border border-red-400/30 bg-red-500/15 px-3 py-1.5 text-xs font-semibold text-red-200 hover:bg-red-500/25"
+          >
+            Logout ({currentUser.email})
+          </button>
         </div>
       </aside>
 
