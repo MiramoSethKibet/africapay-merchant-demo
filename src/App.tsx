@@ -263,9 +263,67 @@ export default function App() {
     setBanner(null);
   }
 
+  function validateStep1(): string | null {
+    if (businessName.trim().length < 2) return 'Please enter a valid Business / Institution Name.';
+    if (registrationNumber.trim().length < 3) return 'Please enter a valid Registration / Gazette Number.';
+    if (!/^[AP]\d{9}[A-Z]$/i.test(kraPin.trim())) {
+      return 'Enter a valid 11-character KRA PIN (e.g. P051234567X or A010578800T).';
+    }
+    return null;
+  }
+
+  function validateStep2(): string | null {
+    if (!/^\S+@\S+\.\S+$/.test(contactEmail.trim())) return 'Please enter a valid Contact / Login Email address.';
+    if (contactPhone.replace(/\D/g, '').length < 9) return 'Please enter a valid Contact Phone number (e.g. +2547...).';
+    if (settlementAccount.trim().length < 4) return 'Please enter a valid Settlement Bank / CBK Account.';
+    if (onboardPassword.trim().length < 6) return 'Portal Login Password must be at least 6 characters.';
+    if (preferredRails.length === 0) return 'Select at least one Requested Payment Rail.';
+    return null;
+  }
+
+  function goToOnboardingStep(target: OnboardingStep) {
+    if (target <= step) {
+      setStep(target);
+      return;
+    }
+    const err1 = validateStep1();
+    if (err1) {
+      setStep(1);
+      setBanner({ text: err1, isError: true });
+      return;
+    }
+    if (target === 3) {
+      const err2 = validateStep2();
+      if (err2) {
+        setStep(2);
+        setBanner({ text: err2, isError: true });
+        return;
+      }
+    }
+    setBanner(null);
+    setStep(target);
+  }
+
   function handleRegisterMerchant(e: React.FormEvent) {
     e.preventDefault();
     setBanner(null);
+    const err1 = validateStep1();
+    if (err1) {
+      setStep(1);
+      setBanner({ text: err1, isError: true });
+      return;
+    }
+    const err2 = validateStep2();
+    if (err2) {
+      setStep(2);
+      setBanner({ text: err2, isError: true });
+      return;
+    }
+    if (kycDocs.length === 0) {
+      setStep(3);
+      setBanner({ text: 'Please attach or add at least one KYC document.', isError: true });
+      return;
+    }
     if (!consentAccepted) {
       setBanner({ text: 'Please accept the Kenya Data Protection Act consent before submitting.', isError: true });
       return;
@@ -967,7 +1025,7 @@ export default function App() {
                       placeholder="KRA PIN"
                     />
                   </div>
-                  <div className="grid grid-cols-2 gap-2.5">
+                  <div className="grid grid-cols-3 gap-2.5">
                     <input
                       required
                       type="email"
@@ -975,6 +1033,13 @@ export default function App() {
                       value={contactEmail}
                       onChange={(e) => setContactEmail(e.target.value)}
                       placeholder="Login Email"
+                    />
+                    <input
+                      required
+                      className={inputClass}
+                      value={contactPhone}
+                      onChange={(e) => setContactPhone(e.target.value)}
+                      placeholder="Phone (+2547...)"
                     />
                     <input
                       required
@@ -1395,7 +1460,7 @@ export default function App() {
                       <React.Fragment key={sNum}>
                         <button
                           type="button"
-                          onClick={() => setStep(sNum)}
+                          onClick={() => goToOnboardingStep(sNum)}
                           className="group flex items-center gap-2.5 text-left focus:outline-none"
                         >
                           <span
@@ -1518,7 +1583,7 @@ export default function App() {
                       <div className="flex justify-end pt-2">
                         <button
                           type="button"
-                          onClick={() => setStep(2)}
+                          onClick={() => goToOnboardingStep(2)}
                           className="rounded-lg bg-navy-900 px-4 py-2 text-sm font-semibold text-white hover:bg-navy-950"
                         >
                           Next: {t.step2} →
@@ -1639,7 +1704,7 @@ export default function App() {
                         </button>
                         <button
                           type="button"
-                          onClick={() => setStep(3)}
+                          onClick={() => goToOnboardingStep(3)}
                           className="rounded-lg bg-navy-900 px-4 py-2 text-sm font-semibold text-white hover:bg-navy-950"
                         >
                           Next: {t.step3} →
