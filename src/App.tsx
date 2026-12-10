@@ -112,6 +112,8 @@ export default function App() {
   const [cardholderName, setCardholderName] = useState('SETH KIBET ASUGA');
   const [otpCode, setOtpCode] = useState('123456');
   const [activeTxn, setActiveTxn] = useState<Transaction | null>(null);
+  const [paymentLoading, setPaymentLoading] = useState(false);
+  const [darajaStage, setDarajaStage] = useState<string | null>(null);
   const [darajaStatus, setDarajaStatus] = useState<{ configured: boolean; shortcode: string }>({
     configured: false,
     shortcode: '174379',
@@ -468,6 +470,7 @@ export default function App() {
 
   async function handleInitiatePayment(e: React.FormEvent) {
     e.preventDefault();
+    if (paymentLoading) return;
     setBanner(null);
 
     if (isCardChannel) {
@@ -484,37 +487,52 @@ export default function App() {
       }
     }
 
-    const res = await fetch('/api/payments/initiate', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        merchantId: selectedMerchant?.id || selectedMerchantId,
-        channel,
-        amountKes: Number(amountKes),
-        customerPhoneOrCard: isCardChannel ? cardNumber : customerPhoneOrCard,
-        accountReference,
-        billingEmail: isCardChannel ? billingEmail : undefined,
-        cardExpiry: isCardChannel ? cardExpiry : undefined,
-        cardholderName: isCardChannel ? cardholderName : undefined,
-        idempotencyKey: `idem-${Date.now()}`,
-        useDarajaSandbox: channel === 'MPESA_STK' && useDarajaSandbox && darajaStatus.configured,
-      }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      setBanner({ text: data.error || 'Payment initiation failed', isError: true });
-      return;
+    const isLiveDaraja = channel === 'MPESA_STK' && useDarajaSandbox && darajaStatus.configured;
+    setPaymentLoading(true);
+    setDarajaStage(
+      isLiveDaraja
+        ? '1/3 Requesting OAuth Bearer token & signing STK Push payload for sandbox.safaricom.co.ke...'
+        : '1/2 Validating merchant KYC & queuing payment prompt...'
+    );
+
+    try {
+      const res = await fetch('/api/payments/initiate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          merchantId: selectedMerchant?.id || selectedMerchantId,
+          channel,
+          amountKes: Number(amountKes),
+          customerPhoneOrCard: isCardChannel ? cardNumber : customerPhoneOrCard,
+          accountReference,
+          billingEmail: isCardChannel ? billingEmail : undefined,
+          cardExpiry: isCardChannel ? cardExpiry : undefined,
+          cardholderName: isCardChannel ? cardholderName : undefined,
+          idempotencyKey: `idem-${Date.now()}`,
+          useDarajaSandbox: isLiveDaraja,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setBanner({ text: data.error || 'Payment initiation failed', isError: true });
+        return;
+      }
+      setActiveTxn(data.transaction);
+      setOtpCode('123456');
+      setBanner({
+        text: data.darajaMessage
+          ? `Daraja Sandbox STK Push accepted (${data.transaction.providerRef}): "${data.darajaMessage}". Awaiting async callback (Sandbox does not trigger physical SIM popups—use Simulate Success below to complete the demo).`
+          : isCardChannel
+          ? `3DS2 challenge initiated for ${data.transaction.id}. Enter OTP 123456 in the preview card.`
+          : `Payment ${data.transaction.id} initiated (PENDING). Trigger a webhook below.`,
+      });
+      await refreshAll();
+    } catch {
+      setBanner({ text: 'Network error while contacting payment gateway.', isError: true });
+    } finally {
+      setPaymentLoading(false);
+      setDarajaStage(null);
     }
-    setActiveTxn(data.transaction);
-    setOtpCode('123456');
-    setBanner({
-      text: data.darajaMessage
-        ? `Daraja Sandbox STK Push sent (${data.transaction.providerRef}): ${data.darajaMessage}`
-        : isCardChannel
-        ? `3DS2 challenge initiated for ${data.transaction.id}. Enter OTP 123456 in the preview card.`
-        : `Payment ${data.transaction.id} initiated (PENDING). Trigger a webhook below.`,
-    });
-    await refreshAll();
   }
 
   async function handleAuthorize3dsOtp() {
@@ -2505,15 +2523,56 @@ export default function App() {
                     </div>
                   )}
 
+                  {darajaStage && (
+                    <div
+                      role="status"
+                      className="flex items-start gap-3 rounded-xl border border-emerald-300 bg-emerald-50 p-3.5 text-xs text-emerald-950 shadow-sm"
+                    >
+                      <svg
+                        className="mt-0.5 h-4 w-4 shrink-0 animate-spin text-mpesa-600"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                      >
+                        <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                        <path
+                          className="opacity-75"
+                          fill="currentColor"
+                          d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"
+                        />
+                      </svg>
+                      <div>
+                        <div className="font-bold text-mpesa-600">Safaricom Daraja Sandbox Pipeline Active</div>
+                        <div className="mt-0.5 text-[11px] leading-relaxed">{darajaStage}</div>
+                      </div>
+                    </div>
+                  )}
+
                   <button
                     type="submit"
-                    className={`w-full rounded-xl px-4 py-2.5 text-sm font-bold text-white shadow-sm transition ${
+                    disabled={paymentLoading}
+                    className={`flex w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold text-white shadow-sm transition disabled:cursor-not-allowed disabled:opacity-60 ${
                       channel.startsWith('MPESA')
                         ? 'bg-mpesa-500 hover:bg-mpesa-600'
                         : 'bg-navy-900 hover:bg-navy-950'
                     }`}
                   >
-                    {t.initiateBtn}
+                    {paymentLoading && (
+                      <svg className="h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none">
+                        <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                        <path
+                          className="opacity-75"
+                          fill="currentColor"
+                          d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"
+                        />
+                      </svg>
+                    )}
+                    <span>
+                      {paymentLoading
+                        ? channel === 'MPESA_STK' && useDarajaSandbox && darajaStatus.configured
+                          ? 'Prompting Safaricom Daraja Sandbox...'
+                          : 'Processing Payment...'
+                        : t.initiateBtn}
+                    </span>
                   </button>
                 </form>
               </section>
@@ -2521,6 +2580,63 @@ export default function App() {
               {/* Live Mobile STK Push / Receipt Preview */}
               <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-5">
                 <h2 className="mb-4 text-base font-bold text-navy-950">{t.webhookTitle}</h2>
+                {(paymentLoading || activeTxn?.channel === 'MPESA_STK') && (
+                  <div className="mb-4 rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-[11px]">
+                    <div className="mb-2 font-bold text-navy-950">
+                      Daraja Sandbox Flow (Prompt → Callback)
+                    </div>
+                    <ol className="space-y-1.5 text-slate-700">
+                      <li className="flex items-center gap-2">
+                        <span className="font-bold text-mpesa-600">✓</span>
+                        <span>
+                          <strong>1. OAuth Token:</strong> Bearer token fetched from{' '}
+                          <code className="text-[10px]">sandbox.safaricom.co.ke</code>
+                        </span>
+                      </li>
+                      <li className="flex items-center gap-2">
+                        <span className="font-bold text-mpesa-600">{paymentLoading ? '⟳' : '✓'}</span>
+                        <span>
+                          <strong>2. STK Push Request:</strong> Signed Base64 payload sent for Shortcode{' '}
+                          <code className="text-[10px]">{darajaStatus.shortcode}</code>
+                        </span>
+                      </li>
+                      <li className="flex items-center gap-2">
+                        <span className="font-bold text-mpesa-600">{activeTxn ? '✓' : '…'}</span>
+                        <span>
+                          <strong>3. Sandbox Acceptance:</strong>{' '}
+                          {activeTxn
+                            ? `CheckoutRequestID: ${activeTxn.providerRef}`
+                            : 'Waiting for Safaricom response...'}
+                        </span>
+                      </li>
+                      <li className="flex items-center gap-2">
+                        <span
+                          className={`font-bold ${
+                            activeTxn?.status === 'COMPLETED'
+                              ? 'text-mpesa-600'
+                              : activeTxn?.status === 'FAILED'
+                              ? 'text-red-600'
+                              : 'text-amber-600'
+                          }`}
+                        >
+                          {activeTxn?.status === 'COMPLETED' ? '✓' : activeTxn?.status === 'FAILED' ? '✕' : '⏳'}
+                        </span>
+                        <span>
+                          <strong>4. Async Callback:</strong>{' '}
+                          {activeTxn?.status === 'PENDING'
+                            ? 'Awaiting callback at /api/daraja/callback'
+                            : `Finalized as ${activeTxn?.status || 'PENDING'}`}
+                        </span>
+                      </li>
+                    </ol>
+                    <p className="mt-2.5 rounded-lg border border-amber-200 bg-amber-50 p-2 text-[10px] leading-relaxed text-amber-900">
+                      <strong>Sandbox Notice:</strong> Safaricom&apos;s Sandbox validates OAuth &amp; STK requests
+                      and returns a real <code>CheckoutRequestID</code>, but does not send a live SIM PIN popup to
+                      physical phones (Production only). Use <strong>Simulate Success</strong> below to complete the
+                      callback flow.
+                    </p>
+                  </div>
+                )}
                 {activeTxn ? (
                   <div className="space-y-4">
                     <div className="mx-auto max-w-xs rounded-2xl border-4 border-slate-800 bg-slate-950 p-4 text-white shadow-xl">
