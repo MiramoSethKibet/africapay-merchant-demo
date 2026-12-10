@@ -2647,7 +2647,13 @@ export default function App() {
                   <div className="space-y-4">
                     <div className="mx-auto max-w-xs rounded-2xl border-4 border-slate-800 bg-slate-950 p-4 text-white shadow-xl">
                       <div className="mb-3 flex items-center justify-between text-[10px] text-slate-400">
-                        <span>{activeTxn.channel.startsWith('MPESA') ? 'SAFARICOM M-PESA' : 'CARD 3DS2'}</span>
+                        <span>
+                          {activeTxn.channel === 'MPESA_STK'
+                            ? 'SAFARICOM M-PESA STK'
+                            : activeTxn.channel === 'MPESA_C2B'
+                            ? 'PAYBILL C2B RECONCILIATION'
+                            : 'CARD 3DS2'}
+                        </span>
                         <StatusBadge status={activeTxn.status} />
                       </div>
                       <div className="rounded-xl bg-white/10 p-3 text-xs">
