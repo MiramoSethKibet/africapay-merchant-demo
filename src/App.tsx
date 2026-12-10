@@ -2570,7 +2570,13 @@ export default function App() {
                       {paymentLoading
                         ? channel === 'MPESA_STK' && useDarajaSandbox && darajaStatus.configured
                           ? 'Prompting Safaricom Daraja Sandbox...'
+                          : channel === 'MPESA_C2B'
+                          ? `Confirming Payment for Account ${accountReference || 'INV-2026-001'}...`
                           : 'Processing Payment...'
+                        : channel === 'MPESA_C2B'
+                        ? `Confirm Payment (Account: ${accountReference || 'INV-2026-001'})`
+                        : isCardChannel
+                        ? `Authorize ${channel === 'VISA' ? 'Visa' : 'Mastercard'} Payment`
                         : t.initiateBtn}
                     </span>
                   </button>
@@ -2678,8 +2684,11 @@ export default function App() {
                             </div>
                           )}
                           {activeTxn.status === 'PENDING' &&
-                            activeTxn.channel.startsWith('MPESA') &&
+                            activeTxn.channel === 'MPESA_STK' &&
                             `Prompt sent to ${activeTxn.customerPhoneOrCard}. Waiting for PIN...`}
+                          {activeTxn.status === 'PENDING' &&
+                            activeTxn.channel === 'MPESA_C2B' &&
+                            `Paybill C2B queued for Account: ${activeTxn.reference} (${activeTxn.customerPhoneOrCard}).`}
                           {activeTxn.status === 'COMPLETED' &&
                             `Confirmed! Receipt: ${activeTxn.providerRef}`}
                           {activeTxn.status === 'FAILED' && 'Transaction cancelled or timed out.'}
