@@ -11,7 +11,8 @@ pipeline {
               -v "$PWD:/usr/src" sonarsource/sonar-scanner-cli \
               -Dsonar.projectKey=my-app \
               -Dsonar.sources=. \
-              -Dsonar.exclusions=.sonar/**
+              -Dsonar.working.directory=/usr/src/.scannerwork \
+              -Dsonar.exclusions=.sonar/**,.scannerwork/**
           '''
         }
       }
