@@ -22,9 +22,14 @@ pipeline {
 
     stage('Install & Test') {
       steps {
-        sh 'npm ci'
-        sh 'npm test'
-        sh 'npm run build'
+        sh '''
+          if command -v npm >/dev/null 2>&1; then
+            npm ci && npm test && npm run build
+          else
+            docker run --rm -u $(id -u):$(id -g) -v "$WORKSPACE":/app -w /app -e HOME=/tmp node:20-bookworm-slim \
+              sh -c "npm ci && npm test && npm run build"
+          fi
+        '''
       }
     }
 
@@ -32,10 +37,20 @@ pipeline {
       steps {
         withSonarQubeEnv("${SONAR_ENV}") {
           sh '''
-            sonar-scanner \
-              -Dsonar.projectKey=africapay-merchant-demo \
-              -Dsonar.sources=src,server \
-              -Dsonar.exclusions=**/*.test.ts,dist/**,node_modules/**
+            if command -v sonar-scanner >/dev/null 2>&1; then
+              sonar-scanner \
+                -Dsonar.projectKey=africapay-merchant-demo \
+                -Dsonar.sources=src,server \
+                -Dsonar.exclusions=**/*.test.ts,dist/**,node_modules/**
+            else
+              docker run --rm --network host -v "$WORKSPACE":/usr/src \
+                -e SONAR_HOST_URL="$SONAR_HOST_URL" \
+                -e SONAR_TOKEN="$SONAR_AUTH_TOKEN" \
+                sonarsource/sonar-scanner-cli \
+                -Dsonar.projectKey=africapay-merchant-demo \
+                -Dsonar.sources=src,server \
+                -Dsonar.exclusions=**/*.test.ts,dist/**,node_modules/**
+            fi
           '''
         }
       }
