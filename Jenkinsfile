@@ -26,7 +26,7 @@ pipeline {
           if command -v npm >/dev/null 2>&1; then
             npm ci && npm test && npm run build
           else
-            docker run --rm -u $(id -u):$(id -g) -v "$WORKSPACE":/app -w /app -e HOME=/tmp node:20-bookworm-slim \
+            docker run --rm -u $(id -u):$(id -g) -v "$WORKSPACE":/app -w /app -e HOME=/tmp node:20-bookworm \
               sh -c "npm ci && npm test && npm run build"
           fi
         '''

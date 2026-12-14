@@ -1,5 +1,5 @@
 # Stage 1: Build frontend & compile native dependencies
-FROM node:20-bookworm-slim AS builder
+FROM node:20-bookworm AS builder
 WORKDIR /app
 
 COPY package*.json ./
