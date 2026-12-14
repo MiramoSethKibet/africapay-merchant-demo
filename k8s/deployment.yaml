@@ -1,0 +1,71 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: africapay-app
+  namespace: africapay
+  labels:
+    app: africapay-app
+spec:
+  replicas: 1
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app: africapay-app
+  template:
+    metadata:
+      labels:
+        app: africapay-app
+    spec:
+      containers:
+        - name: africapay-app
+          image: miramosethkibet/africapay-merchant-demo:latest
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 4000
+          env:
+            - name: NODE_ENV
+              value: production
+            - name: PORT
+              value: "4000"
+            - name: SQLITE_PATH
+              value: /app/data/africapay.db
+          # Create this Secret in the africapay namespace before deploying:
+          # kubectl -n africapay create secret generic africapay-secrets \
+          #   --from-literal=DARAJA_CONSUMER_KEY=... \
+          #   --from-literal=DARAJA_CONSUMER_SECRET=... \
+          #   --from-literal=DARAJA_PASSKEY=... \
+          #   --from-literal=KRA_CONSUMER_KEY=... \
+          #   --from-literal=KRA_CONSUMER_SECRET=...
+          envFrom:
+            - secretRef:
+                name: africapay-secrets
+                optional: true
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: 4000
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: 4000
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          volumeMounts:
+            - name: sqlite-data
+              mountPath: /app/data
+      volumes:
+        - name: sqlite-data
+          emptyDir: {}
