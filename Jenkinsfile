@@ -5,7 +5,7 @@ pipeline {
     REGISTRY       = 'docker.io'
     IMAGE_REPO     = 'miramosethkibet/africapay-merchant-demo'
     DOCKER_CRED_ID = 'dockerhub-credentials'
-    GIT_CRED_ID    = 'github-ssh-or-pat'
+    GIT_CRED_ID    = 'jenkins-miramo-git-app'
     SONAR_ENV      = 'SonarQube'
   }
 
@@ -80,7 +80,7 @@ pipeline {
 
     stage('Update GitOps Manifest for ArgoCD') {
       steps {
-        sshagent(credentials: ["${GIT_CRED_ID}"]) {
+        withCredentials([gitUsernamePassword(credentialsId: "${GIT_CRED_ID}", gitToolName: 'Default')]) {
           sh '''
             sed -i "s|image: ${IMAGE_REPO}:.*|image: ${IMAGE_REPO}:${IMAGE_TAG}|" k8s/deployment.yaml
             git config user.name "Jenkins CI"
