@@ -1,0 +1,186 @@
+\documentclass[a4paper,10.5pt]{article}
+
+\usepackage[top=0.75in, bottom=0.75in, left=0.75in, right=0.75in]{geometry}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage[hidelinks]{hyperref}
+\usepackage{titlesec}
+\usepackage{fancyhdr}
+\usepackage{listings}
+\usepackage{fontspec}
+\usepackage{setspace}
+\usepackage{parskip}
+
+\setmainfont{Lato}[
+  UprightFont = *-Regular,
+  BoldFont = *-Bold,
+  ItalicFont = *-Italic,
+  BoldItalicFont = *-BoldItalic
+]
+\setmonofont{DejaVu Sans Mono}[Scale=0.82]
+
+\definecolor{navy}{HTML}{0F3D6E}
+\definecolor{mpesa}{HTML}{00A859}
+\definecolor{slate}{HTML}{475569}
+\definecolor{charcoal}{HTML}{1E293B}
+\definecolor{codebg}{HTML}{F8FAFC}
+\definecolor{rulegray}{HTML}{CBD5E1}
+
+\lstset{
+  basicstyle=\ttfamily\fontsize{8}{10.5}\selectfont\color{charcoal},
+  backgroundcolor=\color{codebg},
+  frame=single,
+  rulecolor=\color{rulegray},
+  breaklines=true,
+  breakatwhitespace=false,
+  showstringspaces=false,
+  aboveskip=6pt,
+  belowskip=6pt,
+  xleftmargin=4pt,
+  xrightmargin=4pt
+}
+
+\color{charcoal}
+\setstretch{1.15}
+\setlength{\parskip}{5pt}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\fontsize{8.5}{10}\selectfont\color{slate}\textbf{AfricaPay Platform} --- AWS, Terraform, Ansible, Kubernetes \& ArgoCD Guide}
+\fancyhead[R]{\fontsize{8.5}{10}\selectfont\color{slate}DevOps Blueprint}
+\fancyfoot[C]{\fontsize{8.5}{10}\selectfont\color{slate}Page \thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\titleformat{\section}{
+  \vspace{6pt}\raggedright\fontsize{13}{15}\selectfont\bfseries\color{navy}
+}{}{0em}{}[\vspace{2pt}\color{navy}\titlerule\vspace{2pt}]
+
+\titleformat{\subsection}{
+  \vspace{4pt}\raggedright\fontsize{10.5}{12.5}\selectfont\bfseries\color{mpesa}
+}{}{0em}{}
+
+\begin{document}
+
+%----------TITLE BANNER----------
+\noindent\colorbox{navy}{%
+  \begin{minipage}{\dimexpr\textwidth-2\fboxsep\relax}
+    \vspace{12pt}
+    \hspace{10pt}{\fontsize{18}{22}\selectfont\bfseries\color{white} AFRICAPAY DEVOPS \& GITOPS DEPLOYMENT GUIDE} \\[4pt]
+    \hspace{10pt}{\fontsize{10}{13}\selectfont\color{rulegray} Step-by-Step AWS Manual Setup, Terraform, Ansible, Jenkins, SonarQube, Kubernetes \& ArgoCD}
+    \vspace{12pt}
+  \end{minipage}%
+}
+\vspace{8pt}
+
+\noindent\textbf{Repository:} \texttt{https://github.com/MiramoSethKibet/africapay-merchant-demo} \\
+\textbf{Target Stack:} Ubuntu 24.04 LTS on AWS EC2 $\cdot$ Terraform $\cdot$ Ansible $\cdot$ Docker $\cdot$ Jenkins + SonarQube $\cdot$ Kubernetes (v1.30) $\cdot$ ArgoCD
+
+\section{1. End-to-End Architecture Overview}
+\begin{enumerate}[leftmargin=0.22in, itemsep=2pt]
+  \item \textbf{Infrastructure Layer (Terraform on AWS):} Provisions the VPC, Public Subnet, Internet Gateway, Security Groups, and 4 EC2 instances (\texttt{k8s-control}, \texttt{k8s-worker-1}, \texttt{k8s-worker-2}, \texttt{cicd-server}), and auto-generates \texttt{infra/ansible/inventory.ini}.
+  \item \textbf{Configuration Layer (Ansible):} Disables swap, configures kernel modules \& \texttt{sysctl}, installs \texttt{containerd} + \texttt{kubeadm/kubelet/kubectl}, bootstraps the Kubernetes control plane, installs Flannel CNI, NGINX Ingress, and ArgoCD, joins workers, and provisions Docker/SonarQube on the CI/CD server.
+  \item \textbf{Continuous Integration (Jenkins + SonarQube):} Pulls code, runs \texttt{npm test} and \texttt{npm run build}, enforces the SonarQube Quality Gate, builds and pushes an immutable Docker image (\texttt{BUILD\_NUMBER-GIT\_SHORT}), and bumps \texttt{k8s/deployment.yaml} with \texttt{[skip ci]}.
+  \item \textbf{Continuous Delivery (ArgoCD GitOps):} Watches \texttt{k8s/} on \texttt{main}, automatically syncs rolling updates to the \texttt{africapay} namespace with zero downtime, and self-heals drift.
+\end{enumerate}
+
+\section{2. Module 1: AWS Infrastructure (Manual Console vs. Terraform)}
+
+\subsection{Option A: Manual Setup on AWS Console (From Scratch)}
+If provisioning manually in the AWS Management Console (\texttt{eu-west-1} or \texttt{af-south-1}):
+\begin{enumerate}[leftmargin=0.22in, itemsep=2pt]
+  \item \textbf{EC2 Key Pair:} Go to \textbf{EC2 $\rightarrow$ Key Pairs $\rightarrow$ Create key pair} (RSA, \texttt{.pem}), name it \texttt{africapay-key}, save to \texttt{\~/.ssh/africapay-key.pem}, and run \texttt{chmod 400 \~/.ssh/africapay-key.pem}.
+  \item \textbf{VPC \& Networking:} Go to \textbf{VPC $\rightarrow$ Create VPC} (\texttt{10.20.0.0/16}, DNS hostnames enabled). Create an \textbf{Internet Gateway} and attach it. Create a \textbf{Public Subnet} (\texttt{10.20.1.0/24}, enable auto-assign public IPv4). Add a \textbf{Route Table} route \texttt{0.0.0.0/0 $\rightarrow$ IGW} and associate the subnet.
+  \item \textbf{Security Group 1 (\texttt{africapay-k8s-sg}):}
+    Inbound rules: TCP \texttt{22} (your IP), TCP \texttt{80} (\texttt{0.0.0.0/0}), TCP \texttt{443} (\texttt{0.0.0.0/0}), TCP \texttt{6443} (your IP + \texttt{10.20.0.0/16}), and \textbf{All Traffic} from \textbf{Self} (same SG for Flannel/pod networking).
+  \item \textbf{Security Group 2 (\texttt{africapay-cicd-sg}):}
+    Inbound rules: TCP \texttt{22}, TCP \texttt{8080} (Jenkins), TCP \texttt{9000} (SonarQube) from your IP.
+  \item \textbf{Launch 4 Ubuntu 24.04 LTS EC2 Instances:}
+    \begin{itemize}[leftmargin=0.2in, itemsep=1pt]
+      \item \texttt{africapay-k8s-control} (\texttt{t3.medium}, 30 GB gp3, \texttt{k8s-sg})
+      \item \texttt{africapay-k8s-worker-1} \& \texttt{worker-2} (\texttt{t3.medium}, 30 GB gp3, \texttt{k8s-sg})
+      \item \texttt{africapay-cicd-server} (\texttt{t3.large}, 40 GB gp3, \texttt{cicd-sg})
+    \end{itemize}
+\end{enumerate}
+
+\subsection{Option B: Automated Setup with Terraform (\texttt{infra/terraform/})}
+Ensure AWS CLI is configured (\texttt{aws configure}), then run:
+\begin{lstlisting}
+cd infra/terraform
+terraform init
+terraform plan -var="key_name=africapay-key" -var="admin_cidr=YOUR_IP/32"
+terraform apply -var="key_name=africapay-key" -var="admin_cidr=YOUR_IP/32" -auto-approve
+\end{lstlisting}
+\noindent Terraform creates the VPC, Security Groups, 4 EC2 instances, and automatically writes \texttt{infra/ansible/inventory.ini}.
+
+\section{3. Module 2: Kubernetes \& CI/CD Node Configuration (Manual vs. Ansible)}
+
+\subsection{Option A: Manual Node Setup (If Not Using Ansible)}
+Run on \textbf{all 3 Kubernetes nodes} (\texttt{control}, \texttt{worker-1}, \texttt{worker-2}):
+\begin{lstlisting}
+sudo swapoff -a && sudo sed -i '/ swap / s/^/#/' /etc/fstab
+printf "overlay\nbr_netfilter\n" | sudo tee /etc/modules-load.d/k8s.conf
+sudo modprobe overlay && sudo modprobe br_netfilter
+printf "net.bridge.bridge-nf-call-iptables=1\nnet.bridge.bridge-nf-call-ip6tables=1\nnet.ipv4.ip_forward=1\n" | sudo tee /etc/sysctl.d/k8s.conf
+sudo sysctl --system
+sudo apt-get update && sudo apt-get install -y containerd apt-transport-https ca-certificates curl gpg
+sudo mkdir -p /etc/containerd && containerd config default | sudo tee /etc/containerd/config.toml >/dev/null
+sudo sed -i 's/SystemdCgroup = false/SystemdCgroup = true/' /etc/containerd/config.toml
+sudo systemctl restart containerd && sudo systemctl enable containerd
+\end{lstlisting}
+\noindent Install \texttt{kubeadm}, \texttt{kubelet}, \texttt{kubectl} (v1.30), then on \textbf{control plane only}:
+\begin{lstlisting}
+sudo kubeadm init --pod-network-cidr=10.244.0.0/16 --apiserver-advertise-address=<CONTROL_PRIVATE_IP>
+mkdir -p $HOME/.kube && sudo cp /etc/kubernetes/admin.conf $HOME/.kube/config && sudo chown $(id -u):$(id -g) $HOME/.kube/config
+kubectl apply -f https://github.com/flannel-io/flannel/releases/latest/download/kube-flannel.yml
+kubectl apply -f https://raw.githubusercontent.com/kubernetes/ingress-nginx/controller-v1.11.2/deploy/static/provider/cloud/deploy.yaml
+kubectl create namespace argocd && kubectl apply -n argocd -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml
+\end{lstlisting}
+\noindent Copy the printed \texttt{kubeadm join ...} command and run it with \texttt{sudo} on \texttt{worker-1} and \texttt{worker-2}.
+
+\subsection{Option B: Automated Setup with Ansible (\texttt{infra/ansible/})}
+\begin{lstlisting}
+cd infra/ansible
+ansible all -m ping
+ansible-playbook -i inventory.ini site.yml
+\end{lstlisting}
+\noindent \texttt{site.yml} executes all 4 plays: OS/containerd prep, control plane + Flannel + NGINX Ingress + ArgoCD, worker join, and Docker + SonarQube on \texttt{cicd-server}.
+
+\section{4. Module 3: Jenkins \& SonarQube CI Pipeline}
+\begin{enumerate}[leftmargin=0.22in, itemsep=2pt]
+  \item \textbf{Access SonarQube:} Open \texttt{http://<CICD\_IP>:9000} (default \texttt{admin/admin}), change password, create project \texttt{africapay-merchant-demo}, generate a token, and add a webhook pointing to \texttt{http://<CICD\_IP>:8080/sonarqube-webhook/}.
+  \item \textbf{Install \& Configure Jenkins:} Install Jenkins on \texttt{cicd-server} (port \texttt{8080}), add the \texttt{jenkins} user to the \texttt{docker} group, and install plugins: \textit{SonarQube Scanner}, \textit{Docker Pipeline}, and \textit{SSH Agent}.
+  \item \textbf{Add Jenkins Credentials:}
+    \begin{itemize}[leftmargin=0.2in, itemsep=1pt]
+      \item \texttt{dockerhub-credentials}: Username + Docker Hub Access Token.
+      \item \texttt{github-ssh-or-pat}: SSH private key with push access to update \texttt{k8s/deployment.yaml}.
+      \item \textbf{Manage Jenkins $\rightarrow$ System $\rightarrow$ SonarQube servers:} Name \texttt{SonarQube}, URL \texttt{http://localhost:9000}, Secret Text token.
+    \end{itemize}
+  \item \textbf{Create Pipeline Job:} Point to \texttt{https://github.com/MiramoSethKibet/africapay-merchant-demo.git}, branch \texttt{main}, script path \texttt{Jenkinsfile}.
+\end{enumerate}
+
+\section{5. Module 4: Kubernetes Secrets, ArgoCD GitOps \& TLS}
+\begin{enumerate}[leftmargin=0.22in, itemsep=2pt]
+  \item \textbf{Create Namespace \& API Secrets on \texttt{k8s-control}:}
+\begin{lstlisting}
+kubectl create namespace africapay
+kubectl -n africapay create secret generic africapay-secrets \
+  --from-literal=DARAJA_CONSUMER_KEY=<key> --from-literal=DARAJA_CONSUMER_SECRET=<secret> \
+  --from-literal=DARAJA_PASSKEY=<passkey> --from-literal=KRA_CONSUMER_KEY=<key> \
+  --from-literal=KRA_CONSUMER_SECRET=<secret>
+\end{lstlisting}
+  \item \textbf{Register ArgoCD Application \& Get Password:}
+\begin{lstlisting}
+kubectl apply -f k8s/argocd-application.yaml
+kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath="{.data.password}" | base64 -d; echo
+\end{lstlisting}
+  \item \textbf{Expose Ingress \& HTTPS:} Point your domain's DNS \texttt{A} record to the NGINX Ingress LoadBalancer/Node IP, update \texttt{k8s/ingress.yaml} host, and install \texttt{cert-manager} for automated Let's Encrypt TLS (required for Safaricom Daraja callbacks).
+\end{enumerate}
+
+\section{6. Module 5: Verification, Rollback \& Cleanup}
+\begin{itemize}[leftmargin=0.22in, itemsep=2pt]
+  \item \textbf{Verify Cluster \& App:} \texttt{kubectl get nodes}, \texttt{kubectl -n africapay get pods,svc,ingress}, and \texttt{curl -sf https://<your-domain>/api/health}.
+  \item \textbf{Rollback (GitOps):} Run \texttt{git revert HEAD \&\& git push origin main}; ArgoCD automatically rolls back the Deployment to the previous immutable image tag.
+  \item \textbf{Tear Down AWS Lab (Avoid Charges):} Run \texttt{cd infra/terraform \&\& terraform destroy -auto-approve}.
+\end{itemize}
+
+\end{document}

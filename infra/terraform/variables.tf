@@ -1,0 +1,41 @@
+variable "aws_region" {
+  description = "AWS Region (e.g. af-south-1 Cape Town or eu-west-1 Ireland)"
+  type        = string
+  default     = "eu-west-1"
+}
+
+variable "project_name" {
+  type    = string
+  default = "africapay"
+}
+
+variable "vpc_cidr" {
+  type    = string
+  default = "10.20.0.0/16"
+}
+
+variable "public_subnet_cidr" {
+  type    = string
+  default = "10.20.1.0/24"
+}
+
+variable "key_name" {
+  description = "Existing AWS EC2 Key Pair name for SSH"
+  type        = string
+}
+
+variable "admin_cidr" {
+  description = "Your public IP CIDR for SSH/Jenkins/SonarQube (e.g. 102.0.0.0/8 or x.x.x.x/32)"
+  type        = string
+  default     = "0.0.0.0/0"
+}
+
+variable "k8s_instance_type" {
+  type    = string
+  default = "t3.medium"
+}
+
+variable "cicd_instance_type" {
+  type    = string
+  default = "t3.large"
+}
