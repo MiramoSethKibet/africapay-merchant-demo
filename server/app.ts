@@ -159,6 +159,14 @@ export function createApp(dbPath?: string) {
   const app = express();
   app.use(cors());
   app.use(express.json({ limit: '10mb' }));
+  app.use((req, res, next) => {
+    if (!req.path.startsWith('/api')) return next();
+    const start = Date.now();
+    res.on('finish', () => {
+      console.log(`[${new Date().toISOString()}] ${req.method} ${req.originalUrl} -> ${res.statusCode} (${Date.now() - start}ms)`);
+    });
+    next();
+  });
 
   function createSettlementForTxn(txn: Transaction) {
     const fee = Number((txn.amountKes * 0.015).toFixed(2));
@@ -567,6 +575,7 @@ export function createApp(dbPath?: string) {
     const checkoutId = String(stkCallback.CheckoutRequestID);
     const resultCode = Number(stkCallback.ResultCode);
     const resultDesc = String(stkCallback.ResultDesc || '');
+    console.log(`[Daraja Callback] CheckoutRequestID=${checkoutId} ResultCode=${resultCode} ResultDesc="${resultDesc}"`);
     const txn = store.findTransactionByProviderRef(checkoutId);
 
     if (!txn) {
