@@ -116,6 +116,10 @@
       become_user: ubuntu
       command: kubectl apply -f https://github.com/flannel-io/flannel/releases/latest/download/kube-flannel.yml
 
+    - name: Install local-path storage provisioner (StorageClass for the SQLite PVC)
+      become_user: ubuntu
+      command: kubectl apply -f https://raw.githubusercontent.com/rancher/local-path-provisioner/v0.0.30/deploy/local-path-storage.yaml
+
     - name: Install NGINX Ingress Controller
       become_user: ubuntu
       command: kubectl apply -f https://raw.githubusercontent.com/kubernetes/ingress-nginx/controller-v1.11.2/deploy/static/provider/cloud/deploy.yaml

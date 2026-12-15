@@ -7,11 +7,9 @@ metadata:
     app: africapay-app
 spec:
   replicas: 1
+  # SQLite is single-writer: Recreate avoids two pods sharing the DB during rollout.
   strategy:
-    type: RollingUpdate
-    rollingUpdate:
-      maxUnavailable: 0
-      maxSurge: 1
+    type: Recreate
   selector:
     matchLabels:
       app: africapay-app
@@ -38,8 +36,11 @@ spec:
           #   --from-literal=DARAJA_CONSUMER_KEY=... \
           #   --from-literal=DARAJA_CONSUMER_SECRET=... \
           #   --from-literal=DARAJA_PASSKEY=... \
+          #   --from-literal=DARAJA_CALLBACK_URL=https://africapay.example.co.ke/api/daraja/callback \
           #   --from-literal=KRA_CONSUMER_KEY=... \
           #   --from-literal=KRA_CONSUMER_SECRET=...
+          # DARAJA_CALLBACK_URL must point at THIS deployment's public URL,
+          # otherwise STK callbacks go to the Render app and never match a txn.
           envFrom:
             - secretRef:
                 name: africapay-secrets
@@ -68,4 +69,5 @@ spec:
               mountPath: /app/data
       volumes:
         - name: sqlite-data
-          emptyDir: {}
+          persistentVolumeClaim:
+            claimName: africapay-data
