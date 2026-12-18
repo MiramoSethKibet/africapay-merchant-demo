@@ -54,7 +54,7 @@ pipeline {
               sonar-scanner \
                 -Dsonar.projectKey=africapay-merchant-demo \
                 -Dsonar.sources=src,server \
-                -Dsonar.exclusions=**/*.test.ts,dist/**,node_modules/**
+                -Dsonar.exclusions=**/*.test.ts,dist/**,node_modules/**,.trivycache/**,.sonar/**
             else
               docker run --rm --network host -v "$WORKSPACE":/usr/src \
                 -e SONAR_HOST_URL="$SONAR_HOST_URL" \
@@ -62,7 +62,7 @@ pipeline {
                 sonarsource/sonar-scanner-cli \
                 -Dsonar.projectKey=africapay-merchant-demo \
                 -Dsonar.sources=src,server \
-                -Dsonar.exclusions=**/*.test.ts,dist/**,node_modules/**
+                -Dsonar.exclusions=**/*.test.ts,dist/**,node_modules/**,.trivycache/**,.sonar/**
             fi
           '''
         }
