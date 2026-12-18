@@ -52,6 +52,13 @@ resource "aws_security_group" "k8s_nodes" {
     protocol    = "tcp"
     cidr_blocks = [var.admin_cidr]
   }
+  # Jenkins on the CI/CD server runs Ansible over SSH to these nodes.
+  ingress {
+    from_port       = 22
+    to_port         = 22
+    protocol        = "tcp"
+    security_groups = [aws_security_group.cicd_server.id]
+  }
   ingress {
     from_port   = 80
     to_port     = 80
