@@ -20,7 +20,7 @@ spec:
     spec:
       containers:
         - name: africapay-app
-          image: miramosethkibet/africapay-merchant-demo:21-0154a62
+          image: miramosethkibet/africapay-merchant-demo:22-dbbae7c
           imagePullPolicy: Always
           ports:
             - containerPort: 4000
