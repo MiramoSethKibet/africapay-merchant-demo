@@ -6,9 +6,11 @@ metadata:
 spec:
   project: default
   source:
-    repoURL: git@github.com:MiramoSethKibet/africapay-merchant-demo.git
+    repoURL: https://github.com/MiramoSethKibet/africapay-merchant-demo.git
     targetRevision: main
     path: k8s
+    directory:
+      exclude: argocd-application.yaml
   destination:
     server: https://kubernetes.default.svc
     namespace: africapay

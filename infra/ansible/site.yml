@@ -149,20 +149,20 @@
       args:
         creates: /etc/kubernetes/kubelet.conf
 
-# Play 4: Deploy AfricaPay App to Kubernetes
-- name: Deploy AfricaPay App
+# Play 4: Register the AfricaPay ArgoCD Application (ArgoCD syncs the k8s/ manifests)
+- name: Register AfricaPay ArgoCD Application
   hosts: k8s_control
   become: true
   tasks:
-    - name: Ensure AfricaPay namespace exists
-      command: kubectl get namespace africapay || kubectl create namespace africapay
-      args:
-        creates: /tmp/ns_check
+    - name: Copy ArgoCD Application manifest
+      copy:
+        src: "{{ playbook_dir }}/../../k8s/argocd-application.yaml"
+        dest: /tmp/argocd-application.yaml
+        mode: "0644"
 
-    - name: Apply AfricaPay Deployment and Services
-      command: kubectl apply -f /app/k8s/deployment.yaml -n africapay
-      args:
-        creates: /tmp/app_deployed
+    - name: Apply ArgoCD Application manifest
+      become_user: ubuntu
+      command: kubectl apply -f /tmp/argocd-application.yaml
 
 # Play 5: Configure CI/CD Server (Docker + Jenkins + SonarQube)
 - name: Configure Jenkins and SonarQube Server
