@@ -31,11 +31,13 @@ variable "admin_cidr" {
 }
 
 variable "k8s_instance_type" {
-  type    = string
-  default = "t3.medium"
+  description = "Must be a Free Tier eligible type in this account (e.g. c7i-flex.large or t3.small)"
+  type        = string
+  default     = "c7i-flex.large"
 }
 
 variable "cicd_instance_type" {
-  type    = string
-  default = "t3.large"
+  description = "Must be a Free Tier eligible type in this account (e.g. c7i-flex.large or t3.small)"
+  type        = string
+  default     = "c7i-flex.large"
 }
