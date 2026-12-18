@@ -25,13 +25,16 @@ pipeline {
   parameters {
     choice(name: 'ACTION', choices: ['plan', 'apply'], description: 'Terraform action to run')
     string(name: 'ADMIN_CIDR', defaultValue: '0.0.0.0/0', description: 'CIDR allowed to reach SSH, Jenkins 8080 and SonarQube 9000')
-    string(name: 'SSH_KEY_NAME', defaultValue: 'africapay-key', description: 'Existing AWS EC2 key pair name')
-    string(name: 'AWS_REGION', defaultValue: 'eu-west-1', description: 'AWS region for Terraform')
+    string(name: 'SSH_KEY_NAME', defaultValue: 'jenkins-key-air', description: 'Existing AWS EC2 key pair name')
+    string(name: 'AWS_REGION', defaultValue: 'eu-north-1', description: 'AWS region for Terraform')
   }
 
   environment {
     TF_DIR      = 'infra/terraform'
     ANSIBLE_DIR = 'infra/ansible'
+    // The Jenkins host has an invalid locale; Ansible needs a valid UTF-8 one.
+    LANG        = 'C.UTF-8'
+    LC_ALL      = 'C.UTF-8'
   }
 
   stages {

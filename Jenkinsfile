@@ -147,8 +147,8 @@ pipeline {
         // Create that job first with the name 'africapay-infra'.
         build job: 'africapay-infra', wait: false, parameters: [
           string(name: 'ACTION', value: 'apply'),
-          string(name: 'AWS_REGION', value: 'eu-west-1'),
-          string(name: 'SSH_KEY_NAME', value: 'africapay-key'),
+          string(name: 'AWS_REGION', value: 'eu-north-1'),
+          string(name: 'SSH_KEY_NAME', value: 'jenkins-key-air'),
           string(name: 'ADMIN_CIDR', value: '0.0.0.0/0')
         ]
       }

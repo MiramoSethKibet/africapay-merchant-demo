@@ -1,7 +1,7 @@
 variable "aws_region" {
-  description = "AWS Region (e.g. af-south-1 Cape Town or eu-west-1 Ireland)"
+  description = "AWS Region (e.g. eu-north-1 Stockholm or af-south-1 Cape Town)"
   type        = string
-  default     = "eu-west-1"
+  default     = "eu-north-1"
 }
 
 variable "project_name" {

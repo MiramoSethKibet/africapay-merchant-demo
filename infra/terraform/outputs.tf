@@ -26,6 +26,5 @@ resource "local_file" "ansible_inventory" {
 
     [all:vars]
     ansible_user=ubuntu
-    ansible_ssh_private_key_file=~/.ssh/${var.key_name}.pem
   EOT
 }
