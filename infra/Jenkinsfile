@@ -1,14 +1,18 @@
 // Infrastructure pipeline: Terraform (AWS) then Ansible (K8s + CI/CD server).
-// Create a separate Jenkins Pipeline job that uses this file as the script path.
-// Run this job only when files under infra/ change.
+// Create a Jenkins Pipeline job named 'africapay-infra' that uses this file as
+// the script path. The app pipeline (root Jenkinsfile) triggers this job after
+// the image scan and push. You can also run it manually.
 //
 // First-time order:
 //   1. Create the S3 state bucket (africapay-tfstate) by hand.
-//   2. Run Terraform once from your laptop to create the instances.
-//   3. Install Jenkins on the CI/CD server, add the credentials below, create this job.
+//   2. Install Jenkins on the CI/CD server, add the credentials below, create this job.
+//
+// AWS access: this job runs on the Jenkins EC2, which has the IAM role
+// Jenkins-MultiProject-Terraform-Policy-role attached. Terraform picks up
+// credentials from the instance profile automatically, so no static AWS
+// key credential is needed.
 //
 // Jenkins credentials needed:
-//   - aws-credentials    : AWS access key pair (EC2 + VPC permissions)
 //   - africapay-ssh-key  : SSH Username with private key (user: ubuntu)
 
 pipeline {
@@ -39,54 +43,31 @@ pipeline {
 
     stage('Terraform Plan') {
       steps {
-        withCredentials([
-          usernamePassword(
-            credentialsId: 'aws-credentials',
-            usernameVariable: 'AWS_ACCESS_KEY_ID',
-            passwordVariable: 'AWS_SECRET_ACCESS_KEY'
-          )
-        ]) {
-          sh '''
-            set -e
-            export AWS_DEFAULT_REGION="$AWS_REGION"
-            cd "$TF_DIR"
-            terraform init -input=false -backend-config="region=$AWS_REGION"
-            terraform fmt -check
-            terraform validate
-            terraform plan -input=false \
-              -var="aws_region=$AWS_REGION" \
-              -var="key_name=$SSH_KEY_NAME" \
-              -var="admin_cidr=$ADMIN_CIDR" \
-              -out=tfplan
-          '''
-        }
-      }
-    }
-
-    stage('Approve Apply') {
-      when { expression { params.ACTION == 'apply' } }
-      steps {
-        input message: 'Apply Terraform to AWS?', ok: 'Apply'
+        sh '''
+          set -e
+          export AWS_DEFAULT_REGION="$AWS_REGION"
+          cd "$TF_DIR"
+          terraform init -input=false -backend-config="region=$AWS_REGION"
+          terraform fmt -check
+          terraform validate
+          terraform plan -input=false \
+            -var="aws_region=$AWS_REGION" \
+            -var="key_name=$SSH_KEY_NAME" \
+            -var="admin_cidr=$ADMIN_CIDR" \
+            -out=tfplan
+        '''
       }
     }
 
     stage('Terraform Apply') {
       when { expression { params.ACTION == 'apply' } }
       steps {
-        withCredentials([
-          usernamePassword(
-            credentialsId: 'aws-credentials',
-            usernameVariable: 'AWS_ACCESS_KEY_ID',
-            passwordVariable: 'AWS_SECRET_ACCESS_KEY'
-          )
-        ]) {
-          sh '''
-            set -e
-            export AWS_DEFAULT_REGION="$AWS_REGION"
-            cd "$TF_DIR"
-            terraform apply -input=false -auto-approve tfplan
-          '''
-        }
+        sh '''
+          set -e
+          export AWS_DEFAULT_REGION="$AWS_REGION"
+          cd "$TF_DIR"
+          terraform apply -input=false -auto-approve tfplan
+        '''
       }
     }
 
