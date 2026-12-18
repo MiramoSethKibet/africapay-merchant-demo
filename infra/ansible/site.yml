@@ -149,7 +149,22 @@
       args:
         creates: /etc/kubernetes/kubelet.conf
 
-# Play 4: Configure CI/CD Server (Docker + Jenkins + SonarQube)
+# Play 4: Deploy AfricaPay App to Kubernetes
+- name: Deploy AfricaPay App
+  hosts: k8s_control
+  become: true
+  tasks:
+    - name: Ensure AfricaPay namespace exists
+      command: kubectl get namespace africapay || kubectl create namespace africapay
+      args:
+        creates: /tmp/ns_check
+
+    - name: Apply AfricaPay Deployment and Services
+      command: kubectl apply -f /app/k8s/deployment.yaml -n africapay
+      args:
+        creates: /tmp/app_deployed
+
+# Play 5: Configure CI/CD Server (Docker + Jenkins + SonarQube)
 - name: Configure Jenkins and SonarQube Server
   hosts: cicd
   become: true
