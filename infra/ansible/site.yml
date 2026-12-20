@@ -131,7 +131,7 @@
       become_user: ubuntu
       command: >-
         kubectl patch deployment ingress-nginx-controller -n ingress-nginx --type=strategic -p
-        '{"spec":{"template":{"spec":{"hostNetwork":true,"dnsPolicy":"ClusterFirstWithHostNet","nodeSelector":{"node-role.kubernetes.io/control-plane":""}}}}}'
+        '{"spec":{"template":{"spec":{"hostNetwork":true,"dnsPolicy":"ClusterFirstWithHostNet","nodeSelector":{"node-role.kubernetes.io/control-plane":""},"tolerations":[{"key":"node-role.kubernetes.io/control-plane","operator":"Exists","effect":"NoSchedule"}]}}}}'
 
     - name: Install ArgoCD into argocd namespace
       become_user: ubuntu
