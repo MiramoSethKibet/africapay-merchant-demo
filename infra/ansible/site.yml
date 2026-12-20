@@ -143,6 +143,13 @@
           kubectl -n ingress-nginx patch deployment ingress-nginx-controller --type=json -p '[{"op":"add","path":"/spec/template/spec/containers/0/args/-","value":"--publish-status-address={{ ansible_host }}"}]'
         fi
 
+    # The admission webhook fails while the controller pod restarts, so wait
+    # for the rollout before applying any Ingress manifests.
+    - name: Wait for NGINX Ingress controller rollout
+      become_user: ubuntu
+      command: kubectl -n ingress-nginx rollout status deployment/ingress-nginx-controller --timeout=180s
+      changed_when: false
+
     - name: Install ArgoCD into argocd namespace
       become_user: ubuntu
       shell: |
