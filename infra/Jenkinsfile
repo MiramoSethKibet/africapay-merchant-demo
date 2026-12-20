@@ -1,7 +1,7 @@
 // Infrastructure pipeline: Terraform (AWS) then Ansible (K8s + CI/CD server).
 // Create a Jenkins Pipeline job named 'africapay-infra' that uses this file as
-// the script path. The app pipeline (root Jenkinsfile) triggers this job after
-// the image scan and push. You can also run it manually.
+// the script path. This job is manual only: the app pipeline (root Jenkinsfile)
+// does not trigger it, so app updates do not re-provision AWS infrastructure.
 //
 // First-time order:
 //   1. Create the S3 state bucket (africapay-tfstate) by hand.

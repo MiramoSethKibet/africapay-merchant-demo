@@ -139,20 +139,6 @@ pipeline {
         }
       }
     }
-
-    stage('Provision Infrastructure') {
-      when { expression { env.IS_CD_BUMP != 'true' } }
-      steps {
-        // Triggers the separate Jenkins Pipeline job that uses infra/Jenkinsfile.
-        // Create that job first with the name 'africapay-infra'.
-        build job: 'africapay-infra', wait: false, parameters: [
-          string(name: 'ACTION', value: 'apply'),
-          string(name: 'AWS_REGION', value: 'eu-north-1'),
-          string(name: 'SSH_KEY_NAME', value: 'jenkins-key-air'),
-          string(name: 'ADMIN_CIDR', value: '0.0.0.0/0')
-        ]
-      }
-    }
   }
 
   post {
