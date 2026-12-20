@@ -133,6 +133,16 @@
         kubectl patch deployment ingress-nginx-controller -n ingress-nginx --type=strategic -p
         '{"spec":{"template":{"spec":{"hostNetwork":true,"dnsPolicy":"ClusterFirstWithHostNet","nodeSelector":{"node-role.kubernetes.io/control-plane":""},"tolerations":[{"key":"node-role.kubernetes.io/control-plane","operator":"Exists","effect":"NoSchedule"}]}}}}'
 
+    # Argo CD marks an Ingress Healthy only when status.loadBalancer.ingress has
+    # an IP. There is no cloud LoadBalancer here, so publish the control-plane
+    # Elastic IP as the Ingress status address.
+    - name: Publish the control-plane Elastic IP in Ingress status
+      become_user: ubuntu
+      shell: |
+        if ! kubectl -n ingress-nginx get deployment ingress-nginx-controller -o jsonpath='{.spec.template.spec.containers[0].args}' | grep -q -- '--publish-status-address='; then
+          kubectl -n ingress-nginx patch deployment ingress-nginx-controller --type=json -p '[{"op":"add","path":"/spec/template/spec/containers/0/args/-","value":"--publish-status-address={{ ansible_host }}"}]'
+        fi
+
     - name: Install ArgoCD into argocd namespace
       become_user: ubuntu
       shell: |

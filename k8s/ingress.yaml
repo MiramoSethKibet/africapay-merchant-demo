@@ -3,9 +3,8 @@ kind: Ingress
 metadata:
   name: africapay-ingress
   namespace: africapay
-  annotations:
-    kubernetes.io/ingress.class: nginx
 spec:
+  ingressClassName: nginx
   # No host rule, so the site answers on any host, including the control node
   # Elastic IP: http://<control-eip>/
   rules:
