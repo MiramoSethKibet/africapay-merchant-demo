@@ -139,6 +139,16 @@
         kubectl create namespace argocd --dry-run=client -o yaml | kubectl apply -f -
         kubectl apply --server-side --force-conflicts -n argocd -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml
 
+    - name: Copy ArgoCD Ingress manifest
+      copy:
+        src: "{{ playbook_dir }}/../argocd/ingress.yaml"
+        dest: /tmp/argocd-ingress.yaml
+        mode: "0644"
+
+    - name: Apply ArgoCD Ingress manifest
+      become_user: ubuntu
+      command: kubectl apply -f /tmp/argocd-ingress.yaml
+
     - name: Generate worker join command
       command: kubeadm token create --print-join-command
       register: join_cmd
