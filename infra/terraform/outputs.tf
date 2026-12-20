@@ -14,6 +14,11 @@ output "jenkins_public_ip" {
   value = one(aws_eip.jenkins[*].public_ip)
 }
 
+output "site_url" {
+  description = "Public HTTP URL of the published AfricaPay site"
+  value       = "http://${aws_eip.k8s_control.public_ip}"
+}
+
 resource "local_file" "ansible_inventory" {
   filename = "${path.module}/../ansible/inventory.ini"
   content  = <<-EOT

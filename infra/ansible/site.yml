@@ -124,6 +124,15 @@
       become_user: ubuntu
       command: kubectl apply -f https://raw.githubusercontent.com/kubernetes/ingress-nginx/controller-v1.11.2/deploy/static/provider/cloud/deploy.yaml
 
+    # The cloud manifest uses a LoadBalancer Service, which stays pending on
+    # plain EC2. Run the controller on the host network on the control-plane
+    # node instead, so its Elastic IP serves HTTP on port 80 directly.
+    - name: Expose NGINX Ingress on the control-plane node (ports 80/443)
+      become_user: ubuntu
+      command: >-
+        kubectl patch deployment ingress-nginx-controller -n ingress-nginx --type=strategic -p
+        '{"spec":{"template":{"spec":{"hostNetwork":true,"dnsPolicy":"ClusterFirstWithHostNet","nodeSelector":{"node-role.kubernetes.io/control-plane":""}}}}}'
+
     - name: Install ArgoCD into argocd namespace
       become_user: ubuntu
       shell: |
