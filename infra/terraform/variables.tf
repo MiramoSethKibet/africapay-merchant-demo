@@ -41,3 +41,9 @@ variable "cicd_instance_type" {
   type        = string
   default     = "c7i-flex.large"
 }
+
+variable "jenkins_instance_id" {
+  description = "Existing Jenkins EC2 instance ID to attach a static Elastic IP to. Leave empty to skip."
+  type        = string
+  default     = "i-00aa5c47f8a1fd82f"
+}

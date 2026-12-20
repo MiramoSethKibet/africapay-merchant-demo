@@ -166,3 +166,50 @@ resource "aws_instance" "cicd_server" {
   }
   tags = { Name = "${var.project_name}-cicd-server" }
 }
+
+# Static public IPs (Elastic IPs). They stay the same across stop/start and
+# instance replacement, so the addresses in inventory.ini do not change.
+resource "aws_eip" "k8s_control" {
+  domain = "vpc"
+  tags   = { Name = "${var.project_name}-k8s-control-eip" }
+}
+
+resource "aws_eip_association" "k8s_control" {
+  instance_id   = aws_instance.k8s_control.id
+  allocation_id = aws_eip.k8s_control.id
+}
+
+resource "aws_eip" "k8s_worker" {
+  count  = 2
+  domain = "vpc"
+  tags   = { Name = "${var.project_name}-k8s-worker-${count.index + 1}-eip" }
+}
+
+resource "aws_eip_association" "k8s_worker" {
+  count         = 2
+  instance_id   = aws_instance.k8s_worker[count.index].id
+  allocation_id = aws_eip.k8s_worker[count.index].id
+}
+
+resource "aws_eip" "cicd_server" {
+  domain = "vpc"
+  tags   = { Name = "${var.project_name}-cicd-server-eip" }
+}
+
+resource "aws_eip_association" "cicd_server" {
+  instance_id   = aws_instance.cicd_server.id
+  allocation_id = aws_eip.cicd_server.id
+}
+
+# The Jenkins host is not managed by this stack, but its Elastic IP is.
+resource "aws_eip" "jenkins" {
+  count  = var.jenkins_instance_id == "" ? 0 : 1
+  domain = "vpc"
+  tags   = { Name = "${var.project_name}-jenkins-eip" }
+}
+
+resource "aws_eip_association" "jenkins" {
+  count         = var.jenkins_instance_id == "" ? 0 : 1
+  instance_id   = var.jenkins_instance_id
+  allocation_id = aws_eip.jenkins[0].id
+}
